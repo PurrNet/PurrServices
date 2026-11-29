@@ -3,7 +3,7 @@ using System.Text;
 
 namespace PurrNet.Services.Capture
 {
-    /// <summary>Builds the small JSON texts a part file carries (its header, notes and footer).</summary>
+    /// <summary>Builds the JSON texts of a part file (header, notes, footer).</summary>
     public sealed class PartJson
     {
         readonly StringBuilder _text = new StringBuilder(256);

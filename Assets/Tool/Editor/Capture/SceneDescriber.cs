@@ -9,27 +9,15 @@ using UnityEngine;
 
 namespace PurrNet.Services.Editor.Capture
 {
-    /// <summary>
-    /// Describes the objects of a scene or a prefab that matter to someone reading a match's traffic afterwards:
-    /// network identities and colliders, as JSON. Nothing about how an object looks is written (no renderers,
-    /// meshes drawn, materials or textures), and of a component's inspector values only PurrNet's own components
-    /// keep theirs: a game's scripts are named, nothing more. Objects that carry none of these and have no such
-    /// object below them are left out. Collision meshes and terrain heights are not part of the JSON: they are
-    /// kept once each, named by the hash of their contents, so a mesh a hundred objects share, or one that did
-    /// not change since the last build, is stored a single time.
-    /// </summary>
     internal sealed class SceneDescriber
     {
-        /// <summary>A build that describes more objects than this stops describing: the rest is left out and the manifest says so.</summary>
         public const int MaxNodes = 250000;
 
-        /// <summary>The most meshes, terrains and assemblies one build keeps: what it asks the website for must stay small.</summary>
         public const int MaxBlobs = 4000;
 
         const int MaxComponentJson = 16 * 1024;
         const int MaxMeshIndices = 6000000;
 
-        /// <summary>The blobs gathered so far, by hash: what they are and their bytes.</summary>
         public readonly Dictionary<string, (string kind, byte[] data)> blobs =
             new Dictionary<string, (string kind, byte[] data)>();
 
@@ -40,26 +28,18 @@ namespace PurrNet.Services.Editor.Capture
         public int nodes { get; private set; }
         public bool truncated { get; private set; }
 
-        /// <summary>Describes network objects only, no colliders: what a build has time for once its budget is spent.</summary>
         public bool identitiesOnly;
 
-        /// <summary>
-        /// Leaves out objects tagged EditorOnly. A build strips them from its scenes (not from prefabs), and a scene
-        /// described after the build must agree with what the player got.
-        /// </summary>
+        // Builds strip EditorOnly objects from scenes but not from prefabs.
         public bool skipEditorOnly;
 
-        /// <summary>Starts counting objects again: the limit is per description.</summary>
         public void ResetCount()
         {
             nodes = 0;
             truncated = false;
         }
 
-        /// <summary>
-        /// Lets go of everything that points at loaded assets, so they can be unloaded, and forgets which meshes were
-        /// seen: after an unload their ids may name other meshes.
-        /// </summary>
+        // Also forgets seen meshes: their ids may be reused after an unload.
         public void Forget()
         {
             _meshHashes.Clear();
@@ -67,11 +47,6 @@ namespace PurrNet.Services.Editor.Capture
             _components.Clear();
         }
 
-        /// <summary>
-        /// Writes the tree under <paramref name="root"/>. <paramref name="order"/> gives each network identity its
-        /// place in the list the game itself goes by (a prefab's identities, or a scene's). A root with nothing
-        /// worth describing is left out, unless <paramref name="always"/> asks for its name at least.
-        /// </summary>
         public void Describe(PartJson json, GameObject root, Dictionary<NetworkIdentity, int> order, bool always)
         {
             if (Interesting(root.transform))
@@ -80,7 +55,6 @@ namespace PurrNet.Services.Editor.Capture
                 json.BeginObject().Prop("n", root.name).EndObject();
         }
 
-        /// <summary>The identities under a root in the order PurrNet numbers them.</summary>
         public Dictionary<NetworkIdentity, int> OrderOf(GameObject root)
         {
             var order = new Dictionary<NetworkIdentity, int>();
@@ -222,8 +196,7 @@ namespace PurrNet.Services.Editor.Capture
                         json.Prop("index", index);
                     if (!identity.enabled)
                         json.Prop("disabled", true);
-                    // Settings that change what PurrNet sends (a NetworkTransform's, say) are needed to read its
-                    // traffic. What a game put in its own scripts is not, and stays in the project.
+                    // Only PurrNet components' values are sent; the game's own scripts stay private.
                     if (type.Assembly.GetName().Name.StartsWith("PurrNet", StringComparison.Ordinal))
                     {
                         string fields = EditorJsonUtility.ToJson(identity);
@@ -341,11 +314,7 @@ namespace PurrNet.Services.Editor.Capture
                 json.Prop("disabled", true);
         }
 
-        /// <summary>
-        /// A mesh as a blob: <c>PURRMESH</c>, a version byte, the vertex and index counts as two 32-bit numbers,
-        /// the positions (three floats each), the indices (16-bit when they fit). Its hash, or null when the mesh
-        /// could not be read or is too big to keep.
-        /// </summary>
+        // PURRMESH, version byte, vertex and index counts (int32), positions (3 floats), indices (16-bit when they fit).
         string MeshBlob(Mesh mesh)
         {
             UnityEngine.Object id = mesh;
@@ -393,10 +362,7 @@ namespace PurrNet.Services.Editor.Capture
 #endif
 
 #if UNITY_PHYSICS_3D && PURRNET_TERRAIN
-        /// <summary>
-        /// A terrain's heights as a blob: <c>PURRTERR</c>, a version byte, the resolution as a 32-bit number, then
-        /// one 16-bit height per sample, row by row, 65535 being the terrain's full height.
-        /// </summary>
+        // PURRTERR, version byte, resolution (int32), then one uint16 height per sample, row by row.
         string TerrainBlob(TerrainData data)
         {
             UnityEngine.Object id = data;
@@ -442,7 +408,6 @@ namespace PurrNet.Services.Editor.Capture
         }
 #endif
 
-        /// <summary>Keeps a blob under the hash of its bytes and returns that hash.</summary>
         public string Keep(string kind, byte[] data)
         {
             string hash = Hash(data);

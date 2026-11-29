@@ -7,30 +7,14 @@ using UnityEditor;
 
 namespace PurrNet.Services.Editor.Capture
 {
-    /// <summary>
-    /// The managed code a player build runs, kept so its traffic can be read later by the build's own code: every
-    /// script assembly as the player got it (after code generation, so PurrNet's generated packers are in it), PurrNet
-    /// itself included, and every managed plugin DLL the build ships for its platform. Only what any reader brings
-    /// along is left out: Unity's engine modules and .NET's own libraries.
-    /// <para>
-    /// Unity deletes the player's script assemblies when the build ends, so they are copied while they exist
-    /// (<see cref="Stage"/>, right after they are compiled) and described from that copy once the build is done.
-    /// Script assemblies are compiled deterministically: one that did not change has the same hash in every build and
-    /// is sent once.
-    /// </para>
-    /// </summary>
     internal static class BuildAssemblies
     {
-        /// <summary>The most bytes of assemblies one build keeps. Anything past it is listed with <c>reason: "cap"</c>.</summary>
         public const long MaxKeptBytes = 256L * 1024 * 1024;
 
-        /// <summary>
-        /// The copy of the build in progress. One build runs at a time, and the build's id is not known yet when its
-        /// scripts are compiled (it reads all zeros then), so the copy is not named after it.
-        /// </summary>
+        // Not named after the build id: it reads all zeros while scripts compile.
         public const string StagingFolder = "Library/PurrServices/SyncStaging";
 
-        /// <summary>Where Unity puts the player's script assemblies during a build: Unity 2021.2 and newer, then older.</summary>
+        // Unity 2021.2+, then older.
         static readonly string[] ScriptFolders = { "Library/Bee/PlayerScriptAssemblies", "Library/PlayerScriptAssemblies" };
 
         public static string ScriptFolder()
@@ -43,7 +27,6 @@ namespace PurrNet.Services.Editor.Capture
             return null;
         }
 
-        /// <summary>Copies the player's script assemblies while they exist. False when Unity has not left them where expected.</summary>
         public static bool Stage()
         {
             string source = ScriptFolder();
@@ -56,7 +39,6 @@ namespace PurrNet.Services.Editor.Capture
             return true;
         }
 
-        /// <summary>Removes the copy: when a build ends, and when one starts (a build that crashed left its copy behind).</summary>
         public static void Unstage()
         {
             try
@@ -83,12 +65,6 @@ namespace PurrNet.Services.Editor.Capture
             public bool purrnet, kept;
         }
 
-        /// <summary>
-        /// Lists every assembly of the build in <paramref name="list"/> and hands the ones kept to
-        /// <paramref name="keep"/> (hash, bytes). Writes into <paramref name="manifest"/>: where the script assemblies
-        /// came from (<c>from</c>: build, library or none), how many bytes were kept (<c>keptBytes</c>), and the references no kept assembly
-        /// and no reader provides (<c>missing</c>).
-        /// </summary>
         public static void Describe(BuildTarget target, PartJson list, PartJson manifest, Action<string, byte[]> keep)
         {
             var candidates = new List<Candidate>();
@@ -113,7 +89,6 @@ namespace PurrNet.Services.Editor.Capture
                 if (!assetPath.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
                     continue;
                 string file = Path.GetFileName(assetPath);
-                // A script assembly of the same name is what the player loads.
                 if (scriptFiles.Contains(file))
                     continue;
                 candidates.Add(new Candidate { file = file, path = Path.GetFullPath(assetPath), source = "precompiled" });
@@ -142,9 +117,6 @@ namespace PurrNet.Services.Editor.Capture
                 read.Add(entry);
             }
 
-            // A plugin DLL compatible with the platform is shipped, but only one the player's code reaches can matter:
-            // the rest (an editor tool's Roslyn, a test framework) is listed, not sent. Reached = referenced by a
-            // script assembly, or by a plugin so referenced.
             var reached = new HashSet<string>(StringComparer.Ordinal);
             var queue = new Queue<Read>();
             foreach (var entry in read)
@@ -178,8 +150,6 @@ namespace PurrNet.Services.Editor.Capture
                 }
             }
 
-            // PurrNet first, then whatever uses it, then the rest; smaller first inside each group. A build past the cap
-            // loses the assemblies least likely to say anything about its traffic.
             read.Sort((a, b) =>
             {
                 int rank = Rank(a).CompareTo(Rank(b));
@@ -275,13 +245,7 @@ namespace PurrNet.Services.Editor.Capture
             entry.references.Sort(StringComparer.Ordinal);
         }
 
-        /// <summary>
-        /// The hash of an assembly's code: the file with the fields every compile stamps for its own project blanked
-        /// (the COFF timestamp, the PE checksum, the debug directory and what it points to, the MVID heap). Unity
-        /// compiles deterministically, but those fields come from a hash that includes the project's path on disk, so
-        /// the same code built in two places differs in about 72 bytes and nowhere else. Two assemblies with the same
-        /// code hash hold the same code, whoever built them. Null when the file is not a .NET assembly this can read.
-        /// </summary>
+        /// <summary>Hash with per-compile PE fields blanked, so the same code hashes the same on any machine.</summary>
         public static string CodeHash(byte[] data)
         {
             try
@@ -346,13 +310,11 @@ namespace PurrNet.Services.Editor.Capture
         static int U16(byte[] b, int at) => BitConverter.ToUInt16(b, at);
         static void W32(byte[] b, int at, int value) => BitConverter.GetBytes(value).CopyTo(b, at);
 
-        /// <summary>.NET's own libraries: whatever reads the assemblies runs on a .NET that has them.</summary>
         public static bool ProvidedByRuntime(string name) =>
             name == "mscorlib" || name == "netstandard" || name == "System" || name == "Microsoft.CSharp" ||
             name.StartsWith("System.", StringComparison.Ordinal) || name.StartsWith("Mono.", StringComparison.Ordinal) ||
             name.StartsWith("Microsoft.Win32.", StringComparison.Ordinal);
 
-        /// <summary>Unity's engine (its modules), which a reader stands in for; package code compiled from source is not this.</summary>
         public static bool IsEngine(string name) =>
             name == "UnityEngine" || name.StartsWith("UnityEditor", StringComparison.Ordinal) ||
             (name.StartsWith("UnityEngine.", StringComparison.Ordinal) && name.EndsWith("Module", StringComparison.Ordinal));

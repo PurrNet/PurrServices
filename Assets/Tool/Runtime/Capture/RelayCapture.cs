@@ -6,21 +6,10 @@ using UnityEngine.Rendering;
 
 namespace PurrNet.Services.Capture
 {
-    /// <summary>
-    /// Keeps what this player's device did during a match (the camera they saw the game through and their input)
-    /// in a small file of its own, sent to PurrServices once the match is over. Together with the traffic the
-    /// PurrTransport relay already carries, that is enough to see a match again.
-    /// <para>
-    /// It only runs in a build of a game that is linked to a PurrNet project, while the game is connected through
-    /// PurrTransport under that project, and only once the project's owner wants it
-    /// (<see cref="CapturePermission"/>) and the device may be gathered from (<see cref="DataRegion"/>). Nothing
-    /// is added to the game's connection: the file waits in the temporary folder, is sent after the match and
-    /// deleted, and is deleted unsent when it is no longer wanted or has waited too long.
-    /// </para>
-    /// </summary>
+    /// <summary>Records this player's camera and input in relay matches, when <see cref="CapturePermission"/> and <see cref="DataRegion"/> allow.</summary>
     public static class RelayCapture
     {
-        /// <summary>The folder files wait in, under <see cref="Application.temporaryCachePath"/>.</summary>
+        /// <summary>Folder files wait in, under <see cref="Application.temporaryCachePath"/>.</summary>
         public const string Folder = "PurrServices/Capture";
 
         /// <summary>Turn off to gather nothing on this device, whatever the project wants. Files that wait are deleted.</summary>
@@ -32,13 +21,12 @@ namespace PurrNet.Services.Capture
         /// <summary>Whether a file is being written right now.</summary>
         public static bool isCapturing => CaptureRunner.instance && CaptureRunner.instance.isCapturing;
 
-        /// <summary>A random name for this run of the game: it says which relay connection a file belongs to.</summary>
+        /// <summary>Random id for this run; links capture files to its relay connection.</summary>
         public static string tag { get; private set; }
 
-        /// <summary>Which build of the game this is: Unity's id for the build, the same one its build report carries.</summary>
+        /// <summary>This build's id (<see cref="Application.buildGUID"/>), or "editor".</summary>
         public static string build => Application.isEditor ? "editor" : Application.buildGUID;
 
-        /// <summary>Tests turn it on to see what a build does.</summary>
         internal static bool runInEditor;
 
         internal static string directory => Path.Combine(Application.temporaryCachePath, "PurrServices", "Capture");
@@ -113,7 +101,6 @@ namespace PurrNet.Services.Capture
 
         internal bool isCapturing => _writer != null;
 
-        /// <summary>The file being written, which nothing else may touch.</summary>
         internal string openPath => _openPath;
 
         internal static void Create()
@@ -145,8 +132,7 @@ namespace PurrNet.Services.Capture
             string server = PurrServicesSettings.serverUrl;
             bool linked = RelayCapture.enabled && !string.IsNullOrEmpty(key);
 
-            // The relay is told which build and which run this is unless the project said it wants no capture.
-            // It must be in place before a connection signs in, so it does not wait for a session or an answer.
+            // Must be in place before a connection signs in, so it does not wait for an answer.
             bool signIn = linked && !CapturePermission.refused;
             PurrTransport.relaySignInBuild = signIn ? RelayCapture.build : null;
             PurrTransport.relaySignInTag = signIn ? RelayCapture.tag : null;
@@ -176,7 +162,6 @@ namespace PurrNet.Services.Capture
             _uploader.Tick(this, wanted, isCapturing, server, key);
         }
 
-        /// <summary>The network manager and PurrTransport this device plays through under the linked project, if any.</summary>
         static bool FindSession(string key, out NetworkManager manager, out PurrTransport transport)
         {
             transport = null;
@@ -329,10 +314,6 @@ namespace PurrNet.Services.Capture
 
         void OnPreCullCamera(Camera cam) => OnRender(cam);
 
-        /// <summary>
-        /// Called while a camera is about to render, after every script and camera rig has moved it, so the pose is
-        /// what the player saw. A failure here stops the capture; it never reaches the renderer.
-        /// </summary>
         void OnRender(Camera cam)
         {
             if (_writer == null)
@@ -403,7 +384,6 @@ namespace PurrNet.Services.Capture
             _writer.WriteChanged(_cameraStream, tick, row);
         }
 
-        /// <summary>Closes the file. One that is too short to be of use is deleted; the rest wait to be sent.</summary>
         void End(string reason)
         {
             if (_writer == null)
@@ -422,7 +402,6 @@ namespace PurrNet.Services.Capture
             }
             catch (Exception)
             {
-                // A file that could not be finished is still complete up to its last chunk.
             }
 
             _writer.Dispose();
@@ -454,7 +433,6 @@ namespace PurrNet.Services.Capture
             _uploader.Rescan();
         }
 
-        /// <summary>Something went wrong: capture stops for the rest of this run and never gets in the game's way.</summary>
         void Fail(Exception e)
         {
             _failed = true;

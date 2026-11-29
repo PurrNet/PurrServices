@@ -17,28 +17,7 @@ using UnityEngine.SceneManagement;
 
 namespace PurrNet.Services.Editor.Capture
 {
-    /// <summary>
-    /// Finishes and sends what <see cref="BuildSync"/> noted about a build, after the build, without getting in
-    /// anyone's way. It shows as "Syncing with PurrServices" among the editor's background tasks.
-    /// <list type="bullet">
-    /// <item>The website is told what the build has and answers with what it is missing: a mesh, an assembly or a
-    /// prefab description it already holds, from this build or an earlier one, is not sent again. A project that
-    /// wants none of it is told to throw it away.</item>
-    /// <item>Network prefabs are described here, not in the build: one at a time, only while Unity is not the
-    /// window being worked in, releasing what they loaded as it goes. A prefab that did not change since it was last described
-    /// is not loaded at all (see the cache next to the sync folder).</item>
-    /// <item>Uploads are paced, so they never take the connection.</item>
-    /// <item>A build made from the command line has nobody to keep out of the way of, but must not run long: it
-    /// describes prefabs for twenty seconds at most, each build a different part of them, and gives up after three
-    /// minutes in all.</item>
-    /// <item>Without a network nothing waits. What could not be sent stays in the sync folder for the next build
-    /// or the next time the editor starts, and is thrown away after two weeks.</item>
-    /// <item>Scenes the build had no time to describe colliders for are opened here, additively and one at a time,
-    /// under the same rules as prefabs, and closed again.</item>
-    /// <item>A dry run (<see cref="BuildSync.dryRun"/>) sends nothing and has no time limit: it describes everything,
-    /// then moves the folder to <see cref="BuildSync.DryRunFolder"/> with a report of what would have been sent.</item>
-    /// </list>
-    /// </summary>
+    /// <summary>Sends build data to PurrServices in the background after a build.</summary>
     public static class BuildSyncWorker
     {
         const string Route = "/api/services/capture/builds";
@@ -93,13 +72,9 @@ namespace PurrNet.Services.Editor.Capture
                 EditorApplication.delayCall += () => Kick(false);
         }
 
-        /// <summary>
-        /// For build machines: finishes what earlier builds left waiting (scenes are only described once the build is
-        /// over), then returns. Run it after the build: <c>-executeMethod PurrNet.Services.Editor.Capture.BuildSyncWorker.SyncPending</c>.
-        /// </summary>
+        /// <summary>For build machines, run after the build: <c>-executeMethod PurrNet.Services.Editor.Capture.BuildSyncWorker.SyncPending</c>.</summary>
         public static void SyncPending() => Kick(true);
 
-        /// <summary>Works on whatever waits. <paramref name="wait"/>: do not return before it is done (command-line builds).</summary>
         internal static void Kick(bool wait)
         {
             if (_running != null || (!BuildSync.dryRun && Application.internetReachability == NetworkReachability.NotReachable))
@@ -142,7 +117,6 @@ namespace PurrNet.Services.Editor.Capture
             if (!more)
             {
                 Stop();
-                // A build that finished while this was busy has not been looked at yet.
                 foreach (var folder in Pending())
                 {
                     if (!_seen.Contains(folder))
@@ -175,7 +149,6 @@ namespace PurrNet.Services.Editor.Capture
             }
         }
 
-        /// <summary>The builds that wait, oldest first. Unfinished and stale folders are deleted on the way.</summary>
         static List<string> Pending()
         {
             var pending = new List<string>();
@@ -213,11 +186,9 @@ namespace PurrNet.Services.Editor.Capture
 
             for (int i = 0; i < pending.Count; i++)
             {
-                // Only the latest build has its prefabs described: an older one that still waits is sent as it is.
                 var sync = Sync(pending[i], i == pending.Count - 1, endpoint, key);
                 while (sync.MoveNext())
                     yield return null;
-                // The website cannot be reached: asking about the next build would only wait again.
                 if (_outcome == Outcome.Offline)
                     yield break;
             }
@@ -233,7 +204,6 @@ namespace PurrNet.Services.Editor.Capture
             string packed = Path.Combine(folder, PackedFolder);
             Directory.CreateDirectory(packed);
 
-            // What the build left as it was is compressed now.
             var timer = Stopwatch.StartNew();
             if (Directory.Exists(raw))
             {
@@ -252,13 +222,11 @@ namespace PurrNet.Services.Editor.Capture
             var scenesDone = ReadScenesDone(folder);
             bool dirty = false;
             bool budgetLeft = true;
-            // A scene cannot be opened while a build runs (a command-line build syncs inside it): such a folder waits
-            // for the next run, after the build.
+            // Scenes cannot be opened while a build runs (command-line builds sync inside it).
             bool scenesWait = false;
             var budget = Stopwatch.StartNew();
             _memoryAfterUnload = Memory();
 
-            // NetworkManagers kept in prefabs rather than in a scene: found once per build, by reading prefab files.
             if (newest && !File.Exists(Path.Combine(folder, ManagerPrefabsFile)))
             {
                 while (!dry && !Application.isBatchMode && Busy())
@@ -270,7 +238,7 @@ namespace PurrNet.Services.Editor.Capture
                 Unload();
             }
 
-            // Far more exchanges than any build needs: a folder that never empties must not keep this going.
+            // Safety cap: a folder that never empties must not loop forever.
             for (int rounds = 0; rounds < 64;)
             {
                 if (!dry && (dirty || !File.Exists(Path.Combine(folder, SyncedFile)) || Directory.GetFiles(packed, "*.gz").Length > 0))
@@ -329,7 +297,6 @@ namespace PurrNet.Services.Editor.Capture
                         }
                     }
 
-                    // The scenes first: their network objects are already known, their colliders are what is missing.
                     timer.Restart();
                     if (described < scenes.Count)
                     {
@@ -366,17 +333,12 @@ namespace PurrNet.Services.Editor.Capture
             Discard(folder);
         }
 
-        /// <summary>Whether someone is working in Unity right now, or Unity itself is busy: describing waits.</summary>
         static bool Busy() =>
             InternalEditorUtility.isApplicationActive || EditorApplication.isPlayingOrWillChangePlaymode ||
             EditorApplication.isCompiling || EditorApplication.isUpdating || BuildPipeline.isBuildingPlayer;
 
         static long Memory() => UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong();
 
-        /// <summary>
-        /// Releases the prefabs described so far and what they loaded. Garbage is collected first: until it is, the
-        /// objects C# still holds for them count as in use and nothing is unloaded.
-        /// </summary>
         static void Unload()
         {
             _describer.Forget();
@@ -384,8 +346,6 @@ namespace PurrNet.Services.Editor.Capture
             EditorUtility.UnloadUnusedAssetsImmediate();
             _memoryAfterUnload = Memory();
         }
-
-        // ---- Prefabs ----------------------------------------------------------
 
         static List<Prefab> ReadQueue(string folder)
         {
@@ -431,10 +391,6 @@ namespace PurrNet.Services.Editor.Capture
             }
         }
 
-        /// <summary>
-        /// Prefabs whose description the website holds are remembered with their fingerprint: as long as that does
-        /// not change, a later build neither loads nor sends them again.
-        /// </summary>
         static void Remember(Dictionary<string, (string fingerprint, string blob)> done)
         {
             var lines = new StringBuilder();
@@ -475,10 +431,6 @@ namespace PurrNet.Services.Editor.Capture
             return false;
         }
 
-        /// <summary>
-        /// The prefabs still to describe, in an order that differs from build to build: a machine that describes
-        /// only some of them each time (a build server without a cache) still covers all of them over a few builds.
-        /// </summary>
         static List<Prefab> Remaining(List<Prefab> queue, Dictionary<string, (string fingerprint, string blob)> done, string build)
         {
             var remaining = new List<(string order, Prefab prefab)>();
@@ -494,10 +446,6 @@ namespace PurrNet.Services.Editor.Capture
             return list;
         }
 
-        /// <summary>
-        /// Describes one prefab: its description and the collision meshes it uses become blobs in the folder, and
-        /// the prefab is noted as done whatever happened, so one that cannot be described is not tried forever.
-        /// </summary>
         static void Describe(string folder, Prefab entry, Dictionary<string, (string fingerprint, string blob)> done)
         {
             string blob = "";
@@ -537,8 +485,6 @@ namespace PurrNet.Services.Editor.Capture
             }
         }
 
-        // ---- Scenes and managers ------------------------------------------------
-
         static List<(int index, string path)> ReadScenesLater(string folder)
         {
             var list = new List<(int, string)>();
@@ -554,7 +500,6 @@ namespace PurrNet.Services.Editor.Capture
             return list;
         }
 
-        /// <summary>The scenes described after the build, by path: their index and the blob holding the description ("" = it failed).</summary>
         static Dictionary<string, (int index, string blob)> ReadScenesDone(string folder)
         {
             var map = new Dictionary<string, (int, string)>();
@@ -570,10 +515,6 @@ namespace PurrNet.Services.Editor.Capture
             return map;
         }
 
-        /// <summary>
-        /// Describes a scene in full, colliders included: opened additively unless it is open already, and closed
-        /// again. Like a prefab, it is noted as done whatever happened.
-        /// </summary>
         static void DescribeScene(string folder, (int index, string path) entry, Dictionary<string, (int index, string blob)> done)
         {
             string blob = "";
@@ -620,11 +561,6 @@ namespace PurrNet.Services.Editor.Capture
             }
         }
 
-        /// <summary>
-        /// The network managers that live in the project's prefabs (spawned by the game rather than placed in a
-        /// scene), as a JSON array. Prefab files are read as text for the NetworkManager script's GUID first, so only
-        /// the prefabs that hold one are loaded; a prefab saved in binary is not found.
-        /// </summary>
         static string FindManagerPrefabs()
         {
             var json = new PartJson().BeginArray();
@@ -668,7 +604,6 @@ namespace PurrNet.Services.Editor.Capture
             return json.EndArray().ToString();
         }
 
-        /// <summary>The meshes and terrains the last description kept, compressed into the folder unless the website holds them.</summary>
         static void KeepDescribed(string folder)
         {
             var lines = new StringBuilder();
@@ -684,10 +619,6 @@ namespace PurrNet.Services.Editor.Capture
             File.AppendAllText(Path.Combine(folder, BuildSync.BlobsFile), lines.ToString());
         }
 
-        /// <summary>
-        /// What the manifest says on top of what the build wrote: the prefabs described so far, the scenes described
-        /// after the build, and the managers found in prefabs.
-        /// </summary>
         static string Additions(string folder, List<Prefab> queue, Dictionary<string, (string fingerprint, string blob)> done)
         {
             var prefabs = new PartJson().BeginArray();
@@ -730,18 +661,12 @@ namespace PurrNet.Services.Editor.Capture
                    ",\"sceneDescriptions\":" + scenes + ",\"managerPrefabs\":" + managers;
         }
 
-        // ---- Dry run -----------------------------------------------------------
-
         sealed class DryRunStats
         {
             public long gzipBuildMs, managerScanMs, scenesMs, prefabsMs;
             public int scenes, prefabs;
         }
 
-        /// <summary>
-        /// Ends a dry run: the manifest is written as it would have been sent, and the folder moves to
-        /// <see cref="BuildSync.DryRunFolder"/> with a report of every blob kind (count, bytes, compressed bytes).
-        /// </summary>
         static void FinishDryRun(string folder, List<Prefab> queue, Dictionary<string, (string fingerprint, string blob)> done,
             DryRunStats stats)
         {
@@ -809,8 +734,6 @@ namespace PurrNet.Services.Editor.Capture
             }
         }
 
-        // ---- Sending ----------------------------------------------------------
-
         [Serializable]
         struct Blob
         {
@@ -827,10 +750,6 @@ namespace PurrNet.Services.Editor.Capture
             public Blob[] blobs;
         }
 
-        /// <summary>
-        /// One exchange with the website: the build's description as it stands, with the prefabs described so far,
-        /// and the blobs that wait in the folder. Sets <see cref="_outcome"/>.
-        /// </summary>
         static IEnumerator Round(string folder, List<Prefab> queue, Dictionary<string, (string fingerprint, string blob)> done,
             string endpoint, string key)
         {
@@ -901,15 +820,13 @@ namespace PurrNet.Services.Editor.Capture
 
             if (!ok)
             {
-                // No answer at all: the website cannot be reached. A refusal that will not change: the build is
-                // done with. Anything else: another try later.
+                // 0 = offline; 4xx except 429 = permanent; anything else = retry.
                 _outcome = code == 0 ? Outcome.Offline : code >= 400 && code < 500 && code != 429 ? Outcome.Gone : Outcome.Retry;
                 yield break;
             }
             if (ticket.skip && ticket.reason != "duplicate")
             {
-                // A project that has not used the relay yet may start to: the build waits and is offered again.
-                // Any other refusal will not change, and the build is done with.
+                // "no_relay_use" may change once the project uses the relay, so retry.
                 _outcome = ticket.reason == "no_relay_use" ? Outcome.Retry : Outcome.Gone;
                 yield break;
             }
@@ -958,7 +875,6 @@ namespace PurrNet.Services.Editor.Capture
                     yield break;
             }
 
-            // The website holds everything this round listed.
             foreach (var hash in listed)
             {
                 _held.Add(hash);
@@ -973,14 +889,12 @@ namespace PurrNet.Services.Editor.Capture
             _outcome = Outcome.Ok;
         }
 
-        /// <summary>A JSON object's text with more members added at its end.</summary>
         static string Extend(string json, string members)
         {
             json = json.TrimEnd();
             return json.Substring(0, json.Length - 1) + "," + members + "}";
         }
 
-        /// <summary>Waits long enough after an upload to keep the average rate low. Not on a build server.</summary>
         static IEnumerator Pace(long bytes)
         {
             if (Application.isBatchMode)
@@ -1025,7 +939,6 @@ namespace PurrNet.Services.Editor.Capture
             }
         }
 
-        /// <summary>Writes the bytes gzipped and returns how big the file is.</summary>
         static long Gzip(string path, byte[] data)
         {
             using (var file = File.Create(path))
