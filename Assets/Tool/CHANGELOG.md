@@ -1,3 +1,10 @@
+## [1.3.3](https://github.com/PurrNet/PurrServices/compare/v1.3.2...v1.3.3) (2026-11-29)
+
+
+### Bug Fixes
+
+* sync purrdiction ([3d37e4a](https://github.com/PurrNet/PurrServices/commit/3d37e4a9328b256dc4e8b2c42f26cdb12c87b3ed))
+
 ## [1.3.3-beta.1](https://github.com/PurrNet/PurrServices/compare/v1.3.2...v1.3.3-beta.1) (2026-11-29)
 
 
