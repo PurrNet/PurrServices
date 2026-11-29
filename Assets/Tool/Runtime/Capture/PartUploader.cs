@@ -8,13 +8,6 @@ using UnityEngine.Networking;
 
 namespace PurrNet.Services.Capture
 {
-    /// <summary>
-    /// Sends finished part files to PurrServices and cleans up after them. A file is sent between matches, never
-    /// during one: first the website is asked whether it wants the file at all (it does not when the relay kept
-    /// nothing of that room), then the file goes to the address it answers with. Sent, refused or too old, the
-    /// file is deleted; only a file the website could not be asked about waits for another try, and never longer
-    /// than <see cref="MaxAgeDays"/> days or beyond <see cref="MaxWaitingBytes"/> in total.
-    /// </summary>
     internal sealed class PartUploader
     {
         public const string OpenExtension = PartWriter.Extension + ".open";
@@ -33,7 +26,6 @@ namespace PurrNet.Services.Capture
         public static string FinishedPath(string openPath) =>
             openPath.Substring(0, openPath.Length - ".open".Length);
 
-        /// <summary>Looks at the folder again soon: a file was just finished.</summary>
         public void Rescan() => _nextAt = 0;
 
         public void Tick(MonoBehaviour runner, bool wanted, bool capturing, string serverUrl, string projectKey)
@@ -53,7 +45,6 @@ namespace PurrNet.Services.Capture
             string next = Housekeep(wanted);
             if (next == null)
             {
-                // Nothing waits: there is nothing to look for until a file is finished.
                 _nextAt = float.PositiveInfinity;
                 return;
             }
@@ -71,10 +62,6 @@ namespace PurrNet.Services.Capture
             runner.StartCoroutine(Send(next, serverUrl.TrimEnd('/') + Route, projectKey));
         }
 
-        /// <summary>
-        /// Deletes what must not wait any longer and returns the oldest file that may be sent, or null. Files left
-        /// open by a run that did not end properly are taken over: they are complete up to their last chunk.
-        /// </summary>
         string Housekeep(bool wanted)
         {
             string folder = RelayCapture.directory;
@@ -157,7 +144,6 @@ namespace PurrNet.Services.Capture
             public string contentType;
         }
 
-        /// <summary>The file's header: its first record, as JSON.</summary>
         static bool ReadHeader(byte[] file, out Header header)
         {
             header = default;
@@ -275,10 +261,6 @@ namespace PurrNet.Services.Capture
             }
         }
 
-        /// <summary>
-        /// An answer that is not a yes. A file the website will never take is done with; when the website is busy
-        /// or cannot be reached the file waits.
-        /// </summary>
         static void Refused(long code, float retryAfter, ref bool done, ref float wait)
         {
             if (code == 429 || code == 503)

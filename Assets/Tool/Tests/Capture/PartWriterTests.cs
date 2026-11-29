@@ -38,7 +38,6 @@ public class PartWriterTests
 
     static long UnZigZag(ulong value) => (long)(value >> 1) ^ -(long)(value & 1);
 
-    /// <summary>Reads a part file the way its format is described. Stops at a record that is cut short.</summary>
     static Read ReadFile(byte[] file, Dictionary<int, PartColumn[]> columns)
     {
         Assert.That(Encoding.ASCII.GetString(file, 0, 8), Is.EqualTo("PURRPART"));
@@ -152,7 +151,7 @@ public class PartWriterTests
         Assert.That(first[1].ticks, Is.EqualTo(new long[] { 101 }));
         Assert.That(first[1].rows[0], Is.EqualTo(new long[] { 7 }));
 
-        // A tick may go back (a client that reconnects starts counting again), and a chunk reads on its own.
+        // A tick may go back (a reconnecting client), and each chunk reads on its own.
         Assert.That(read.chunks[1][0].ticks, Is.EqualTo(new long[] { 90 }));
         Assert.That(read.chunks[1][0].rows[0], Is.EqualTo(new long[] { 0, 0, 0 }));
         Assert.That(writer.bytesWritten, Is.EqualTo(stream.Length));
@@ -168,7 +167,7 @@ public class PartWriterTests
         Assert.That(writer.WriteChanged(pose, 1, new long[] { 1, 2, 3 }), Is.True);
         Assert.That(writer.WriteChanged(pose, 2, new long[] { 1, 2, 3 }), Is.False);
         writer.EndChunk();
-        // Still the same after a chunk ended: a stream holds its last row across chunks.
+        // A stream holds its last row across chunks.
         Assert.That(writer.WriteChanged(pose, 3, new long[] { 1, 2, 3 }), Is.False);
         Assert.That(writer.WriteChanged(pose, 4, new long[] { 1, 2, 4 }), Is.True);
         writer.Close("{}");

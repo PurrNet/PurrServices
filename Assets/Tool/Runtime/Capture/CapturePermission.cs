@@ -6,18 +6,7 @@ using UnityEngine.Networking;
 
 namespace PurrNet.Services.Capture
 {
-    /// <summary>
-    /// Whether the linked project wants what its players' devices did kept next to its relay traffic, asked of the
-    /// PurrServices website (GET /api/services/data-sharing) with the project's key. The project's owner decides:
-    /// a project that does not share anonymous data is never captured, and neither is one whose owner turned
-    /// capture off.
-    /// <para>
-    /// Until the first answer nothing is gathered. The answer is kept across runs, so a game started offline does
-    /// what it was last told; a request that fails is no answer and changes nothing. The website is asked once
-    /// per session, when the game starts playing through PurrTransport; only a request that got no answer is
-    /// tried again while that session lasts. A game that never uses PurrTransport never asks.
-    /// </para>
-    /// </summary>
+    /// <summary>Whether the linked project's owner allows capture, as answered by the PurrServices website.</summary>
     public static class CapturePermission
     {
         const string Path = "/api/services/data-sharing";
@@ -33,7 +22,6 @@ namespace PurrNet.Services.Capture
         /// <summary>Raised when the answer changes: true when capture is now wanted.</summary>
         public static event Action<bool> onChanged;
 
-        /// <summary>-1: never answered. 0: not wanted. 1: wanted.</summary>
         static int answer
         {
             get
@@ -44,13 +32,13 @@ namespace PurrNet.Services.Capture
             }
         }
 
-        /// <summary>Whether the website answered at all, in this run or an earlier one.</summary>
+        /// <summary>Whether the website has ever answered.</summary>
         public static bool answered => answer >= 0;
 
-        /// <summary>Whether the project wants capture, as the website last said.</summary>
+        /// <summary>Whether the project wants capture.</summary>
         public static bool wanted => answer == 1;
 
-        /// <summary>Whether the website said the project does not want capture.</summary>
+        /// <summary>Whether the project refused capture.</summary>
         public static bool refused => answer == 0;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -63,7 +51,6 @@ namespace PurrNet.Services.Capture
             onChanged = null;
         }
 
-        /// <summary>Records what the website answered. Tests call it to stand in for the website.</summary>
         internal static void SetAnswer(bool captureWanted)
         {
             int value = captureWanted ? 1 : 0;
@@ -82,18 +69,12 @@ namespace PurrNet.Services.Capture
             }
         }
 
-        /// <summary>A PurrTransport session just started: the website is asked once for it.</summary>
         internal static void SessionStarted()
         {
             _due = true;
             _askAt = 0;
         }
 
-        /// <summary>
-        /// Asks when a session's question is still open. Called every frame by the capture runner;
-        /// <paramref name="playing"/> says whether the game is in a PurrTransport session right now, the only time
-        /// the answer matters.
-        /// </summary>
         internal static void Tick(MonoBehaviour runner, string serverUrl, string projectKey, bool playing)
         {
             if (!playing || !_due || _asking || Time.unscaledTime < _askAt || string.IsNullOrEmpty(serverUrl) || string.IsNullOrEmpty(projectKey))
@@ -144,8 +125,6 @@ namespace PurrNet.Services.Capture
                 }
                 else if (code == 401 || code == 403)
                 {
-                    // A key the website does not know: nothing may be gathered for it, and asking again in
-                    // this session will not change that.
                     SetAnswer(false);
                     _due = false;
                 }

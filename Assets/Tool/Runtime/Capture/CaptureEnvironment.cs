@@ -2,10 +2,10 @@ using System;
 
 namespace PurrNet.Services.Capture
 {
-    /// <summary>What kind of machine this process runs on, as far as gathering data is concerned.</summary>
+    /// <summary>Detects the kind of machine this process runs on.</summary>
     public static class CaptureEnvironment
     {
-        /// <summary>Whether this process runs on a CI machine (the CI environment variable and the like).</summary>
+        /// <summary>True on a CI machine.</summary>
         public static bool runningOnCI { get; } = DetectCI();
 
         static bool DetectCI()

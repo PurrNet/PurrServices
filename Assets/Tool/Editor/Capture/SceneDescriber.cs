@@ -9,27 +9,96 @@ using UnityEngine;
 
 namespace PurrNet.Services.Editor.Capture
 {
-    /// <summary>
-    /// Describes the objects of a scene or a prefab that matter to someone reading a match's traffic afterwards:
-    /// network identities and colliders, as JSON. Nothing about how an object looks is written (no renderers,
-    /// meshes drawn, materials or textures), and of a component's inspector values only PurrNet's own components
-    /// keep theirs: a game's scripts are named, nothing more. Objects that carry none of these and have no such
-    /// object below them are left out. Collision meshes and terrain heights are not part of the JSON: they are
-    /// kept once each, named by the hash of their contents, so a mesh a hundred objects share, or one that did
-    /// not change since the last build, is stored a single time.
-    /// </summary>
+    /// <summary>Index of each networked component in the order its system numbers them.</summary>
+    internal sealed class IdentityOrder
+    {
+        public readonly Dictionary<NetworkIdentity, int> net = new Dictionary<NetworkIdentity, int>();
+        public readonly Dictionary<Component, int> side = new Dictionary<Component, int>();
+        public readonly Dictionary<string, int> sideCount = new Dictionary<string, int>();
+    }
+
     internal sealed class SceneDescriber
     {
-        /// <summary>A build that describes more objects than this stops describing: the rest is left out and the manifest says so.</summary>
         public const int MaxNodes = 250000;
 
-        /// <summary>The most meshes, terrains and assemblies one build keeps: what it asks the website for must stay small.</summary>
+        // Part of every prefab fingerprint: bump when descriptions change so cached ones are made again.
+        public const int Version = 2;
+
+        /// <summary>
+        /// Networked components from PurrNet's side systems that are not a NetworkIdentity, such as PurrDiction's
+        /// PredictedIdentity. Found by name, so PurrServices does not depend on those packages.
+        /// </summary>
+        static readonly (string kind, string type)[] SideSystems =
+        {
+            ("predicted", "PurrNet.Prediction.PredictedIdentity, PurrNet.Prediction"),
+        };
+
+        static (string kind, Type type)[] _sideTypes;
+
+        internal static (string kind, Type type)[] sideTypes
+        {
+            get
+            {
+                if (_sideTypes != null)
+                    return _sideTypes;
+                var found = new List<(string, Type)>();
+                foreach (var (kind, name) in SideSystems)
+                {
+                    var type = Type.GetType(name, false);
+                    if (type != null && typeof(Component).IsAssignableFrom(type))
+                        found.Add((kind, type));
+                }
+                return _sideTypes = found.ToArray();
+            }
+        }
+
+        internal static string SideKind(Component component)
+        {
+            var types = sideTypes;
+            for (int i = 0; i < types.Length; i++)
+            {
+                if (types[i].type.IsInstanceOfType(component))
+                    return types[i].kind;
+            }
+            return null;
+        }
+
+        static bool HasSide(GameObject go)
+        {
+            var types = sideTypes;
+            for (int i = 0; i < types.Length; i++)
+            {
+                if (go.GetComponent(types[i].type))
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Numbers side-system components the way those systems do: GetComponentsInChildren on each root, roots
+        /// in the order this is called.
+        /// </summary>
+        internal static void AddSideOrder(GameObject root, IdentityOrder order)
+        {
+            var types = sideTypes;
+            for (int t = 0; t < types.Length; t++)
+            {
+                string kind = types[t].kind;
+                order.sideCount.TryGetValue(kind, out int next);
+                foreach (var component in root.GetComponentsInChildren(types[t].type, true))
+                {
+                    if (!order.side.ContainsKey(component))
+                        order.side[component] = next++;
+                }
+                order.sideCount[kind] = next;
+            }
+        }
+
         public const int MaxBlobs = 4000;
 
         const int MaxComponentJson = 16 * 1024;
         const int MaxMeshIndices = 6000000;
 
-        /// <summary>The blobs gathered so far, by hash: what they are and their bytes.</summary>
         public readonly Dictionary<string, (string kind, byte[] data)> blobs =
             new Dictionary<string, (string kind, byte[] data)>();
 
@@ -40,26 +109,18 @@ namespace PurrNet.Services.Editor.Capture
         public int nodes { get; private set; }
         public bool truncated { get; private set; }
 
-        /// <summary>Describes network objects only, no colliders: what a build has time for once its budget is spent.</summary>
         public bool identitiesOnly;
 
-        /// <summary>
-        /// Leaves out objects tagged EditorOnly. A build strips them from its scenes (not from prefabs), and a scene
-        /// described after the build must agree with what the player got.
-        /// </summary>
+        // Builds strip EditorOnly objects from scenes but not from prefabs.
         public bool skipEditorOnly;
 
-        /// <summary>Starts counting objects again: the limit is per description.</summary>
         public void ResetCount()
         {
             nodes = 0;
             truncated = false;
         }
 
-        /// <summary>
-        /// Lets go of everything that points at loaded assets, so they can be unloaded, and forgets which meshes were
-        /// seen: after an unload their ids may name other meshes.
-        /// </summary>
+        // Also forgets seen meshes: their ids may be reused after an unload.
         public void Forget()
         {
             _meshHashes.Clear();
@@ -67,12 +128,7 @@ namespace PurrNet.Services.Editor.Capture
             _components.Clear();
         }
 
-        /// <summary>
-        /// Writes the tree under <paramref name="root"/>. <paramref name="order"/> gives each network identity its
-        /// place in the list the game itself goes by (a prefab's identities, or a scene's). A root with nothing
-        /// worth describing is left out, unless <paramref name="always"/> asks for its name at least.
-        /// </summary>
-        public void Describe(PartJson json, GameObject root, Dictionary<NetworkIdentity, int> order, bool always)
+        public void Describe(PartJson json, GameObject root, IdentityOrder order, bool always)
         {
             if (Interesting(root.transform))
                 Node(json, root.transform, order);
@@ -80,13 +136,14 @@ namespace PurrNet.Services.Editor.Capture
                 json.BeginObject().Prop("n", root.name).EndObject();
         }
 
-        /// <summary>The identities under a root in the order PurrNet numbers them.</summary>
-        public Dictionary<NetworkIdentity, int> OrderOf(GameObject root)
+        public IdentityOrder OrderOf(GameObject root)
         {
-            var order = new Dictionary<NetworkIdentity, int>();
+            var order = new IdentityOrder();
             root.GetComponentsInChildren(true, _identities);
             for (int i = 0; i < _identities.Count; i++)
-                order[_identities[i]] = i;
+                order.net[_identities[i]] = i;
+            _identities.Clear();
+            AddSideOrder(root, order);
             return order;
         }
 
@@ -94,7 +151,7 @@ namespace PurrNet.Services.Editor.Capture
         {
             if (skipEditorOnly && transform.CompareTag("EditorOnly"))
                 return false;
-            if (transform.GetComponent<NetworkIdentity>())
+            if (transform.GetComponent<NetworkIdentity>() || HasSide(transform.gameObject))
                 return true;
 #if UNITY_PHYSICS_3D
             if (!identitiesOnly && transform.GetComponent<Collider>())
@@ -112,7 +169,7 @@ namespace PurrNet.Services.Editor.Capture
             return false;
         }
 
-        void Node(PartJson json, Transform transform, Dictionary<NetworkIdentity, int> order)
+        void Node(PartJson json, Transform transform, IdentityOrder order)
         {
             if (nodes >= MaxNodes)
             {
@@ -186,7 +243,7 @@ namespace PurrNet.Services.Editor.Capture
 
         bool Wanted(Component component)
         {
-            if (component is NetworkIdentity)
+            if (component is NetworkIdentity || SideKind(component) != null)
                 return true;
             if (identitiesOnly)
                 return false;
@@ -209,29 +266,20 @@ namespace PurrNet.Services.Editor.Capture
         static PartJson Vector(PartJson json, string name, Vector2 v) =>
             json.Key(name).BeginArray().Value(Round(v.x)).Value(Round(v.y)).EndArray();
 
-        void Describe(PartJson json, Component component, Dictionary<NetworkIdentity, int> order)
+        void Describe(PartJson json, Component component, IdentityOrder order)
         {
             json.BeginObject();
+            string side = component is NetworkIdentity ? null : SideKind(component);
             switch (component)
             {
                 case NetworkIdentity identity:
-                {
-                    var type = identity.GetType();
-                    json.Prop("k", "net").Prop("type", type.FullName + ", " + type.Assembly.GetName().Name);
-                    if (order != null && order.TryGetValue(identity, out int index))
-                        json.Prop("index", index);
-                    if (!identity.enabled)
-                        json.Prop("disabled", true);
-                    // Settings that change what PurrNet sends (a NetworkTransform's, say) are needed to read its
-                    // traffic. What a game put in its own scripts is not, and stays in the project.
-                    if (type.Assembly.GetName().Name.StartsWith("PurrNet", StringComparison.Ordinal))
-                    {
-                        string fields = EditorJsonUtility.ToJson(identity);
-                        if (fields != null && fields.Length <= MaxComponentJson)
-                            json.Raw("fields", fields);
-                    }
+                    json.Prop("k", "net");
+                    Networked(json, identity, order != null && order.net.TryGetValue(identity, out int net) ? net : -1);
                     break;
-                }
+                case Behaviour behaviour when side != null:
+                    json.Prop("k", side);
+                    Networked(json, behaviour, order != null && order.side.TryGetValue(behaviour, out int index) ? index : -1);
+                    break;
 #if UNITY_PHYSICS_3D
                 case BoxCollider box:
                     Shape(json, "box", box);
@@ -331,6 +379,58 @@ namespace PurrNet.Services.Editor.Capture
             json.EndObject();
         }
 
+        static void Networked(PartJson json, Behaviour component, int index)
+        {
+            var type = component.GetType();
+            json.Prop("type", type.FullName + ", " + type.Assembly.GetName().Name);
+            if (index >= 0)
+                json.Prop("index", index);
+            if (!component.enabled)
+                json.Prop("disabled", true);
+            // Only PurrNet components' values are sent; the game's own scripts stay private.
+            if (!type.Assembly.GetName().Name.StartsWith("PurrNet", StringComparison.Ordinal))
+                return;
+            string fields = EditorJsonUtility.ToJson(component);
+            if (fields == null || fields.Length > MaxComponentJson)
+                return;
+            json.Raw("fields", fields);
+            AssetRefs(json, component);
+        }
+
+        // Field JSON holds object references as editor instance ids, which mean nothing outside this editor, so
+        // referenced assets are also named by GUID (for one, the PredictedPrefabs list a PredictionManager spawns from).
+        // Unity's own m_ fields and references inside the same prefab are left out.
+        static void AssetRefs(PartJson json, Component component)
+        {
+            bool any = false;
+            string own = AssetDatabase.GetAssetPath(component);
+            using var serialized = new SerializedObject(component);
+            var property = serialized.GetIterator();
+            while (property.Next(true))
+            {
+                if (property.propertyType != SerializedPropertyType.ObjectReference ||
+                    property.name.StartsWith("m_", StringComparison.Ordinal))
+                    continue;
+                var value = property.objectReferenceValue;
+                if (!value || !EditorUtility.IsPersistent(value))
+                    continue;
+                string path = AssetDatabase.GetAssetPath(value);
+                if (string.IsNullOrEmpty(path) || path == own)
+                    continue;
+                string guid = AssetDatabase.AssetPathToGUID(path);
+                if (string.IsNullOrEmpty(guid))
+                    continue;
+                if (!any)
+                {
+                    any = true;
+                    json.Key("refs").BeginObject();
+                }
+                json.Prop(property.propertyPath, guid);
+            }
+            if (any)
+                json.EndObject();
+        }
+
 #if UNITY_PHYSICS_3D
         static void Shape(PartJson json, string kind, Collider collider)
         {
@@ -341,11 +441,7 @@ namespace PurrNet.Services.Editor.Capture
                 json.Prop("disabled", true);
         }
 
-        /// <summary>
-        /// A mesh as a blob: <c>PURRMESH</c>, a version byte, the vertex and index counts as two 32-bit numbers,
-        /// the positions (three floats each), the indices (16-bit when they fit). Its hash, or null when the mesh
-        /// could not be read or is too big to keep.
-        /// </summary>
+        // PURRMESH, version byte, vertex and index counts (int32), positions (3 floats), indices (16-bit when they fit).
         string MeshBlob(Mesh mesh)
         {
             UnityEngine.Object id = mesh;
@@ -393,10 +489,7 @@ namespace PurrNet.Services.Editor.Capture
 #endif
 
 #if UNITY_PHYSICS_3D && PURRNET_TERRAIN
-        /// <summary>
-        /// A terrain's heights as a blob: <c>PURRTERR</c>, a version byte, the resolution as a 32-bit number, then
-        /// one 16-bit height per sample, row by row, 65535 being the terrain's full height.
-        /// </summary>
+        // PURRTERR, version byte, resolution (int32), then one uint16 height per sample, row by row.
         string TerrainBlob(TerrainData data)
         {
             UnityEngine.Object id = data;
@@ -442,7 +535,6 @@ namespace PurrNet.Services.Editor.Capture
         }
 #endif
 
-        /// <summary>Keeps a blob under the hash of its bytes and returns that hash.</summary>
         public string Keep(string kind, byte[] data)
         {
             string hash = Hash(data);

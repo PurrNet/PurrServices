@@ -22,13 +22,6 @@ using UnityEngine.UIElements;
 
 namespace PurrNet.Services.Capture
 {
-    /// <summary>
-    /// What the player's devices did, gathered every frame and written once per tick to the "input" stream
-    /// (pointer movement, scroll, mouse buttons, held keys, the gamepad) and the "actions" stream (Input System
-    /// actions by name). A key or button pressed and released between two ticks is still in the next row. A row is
-    /// only written when it differs from the one before. While a text field has keyboard focus no keys are
-    /// gathered; the row says the player was typing instead.
-    /// </summary>
     internal sealed class CaptureInput
     {
         public const ushort Typing = 1, HasKeyboard = 2, HasPointer = 4, HasGamepad = 8, Focused = 16,
@@ -77,7 +70,6 @@ namespace PurrNet.Services.Capture
         readonly long[] _row = new long[18];
         readonly long[] _actionRow = new long[6];
 
-        /// <summary>Starts a new file: every action is declared and written again in it.</summary>
         public void Begin()
         {
             _file++;
@@ -123,7 +115,6 @@ namespace PurrNet.Services.Capture
             return (long)Math.Round(scaled);
         }
 
-        /// <summary>Writes this tick's rows and starts gathering the next tick's.</summary>
         public void WriteTick(PartWriter writer, int inputStream, int actionsStream, long tick)
         {
 #if PURRCAP_INPUT_SYSTEM
@@ -187,7 +178,6 @@ namespace PurrNet.Services.Capture
             GamepadButton.Start, GamepadButton.Select, GamepadButton.LeftTrigger, GamepadButton.RightTrigger
         };
 
-        /// <summary>Reads the devices. Called every frame.</summary>
         public void Poll()
         {
             _flags |= FromInputSystem;
@@ -323,10 +313,6 @@ namespace PurrNet.Services.Capture
             }
         }
 
-        /// <summary>
-        /// Actions bound to a delta (mouse movement) are summed every frame, so a tick's row holds all the movement
-        /// since the last one; every other action is read once per tick.
-        /// </summary>
         void AccumulateActions()
         {
             if (_typing)
@@ -476,7 +462,6 @@ namespace PurrNet.Services.Capture
         bool _hasLastMouse;
 #endif
 
-        /// <summary>Reads the devices. Called every frame.</summary>
         public void Poll()
         {
             _flags |= FromLegacyInput | HasKeyboard;
@@ -526,7 +511,6 @@ namespace PurrNet.Services.Capture
             }
         }
 #else
-        /// <summary>Reads the devices. Called every frame.</summary>
         public void Poll()
         {
             if (IsTyping(false))

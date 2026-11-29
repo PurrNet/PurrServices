@@ -6,18 +6,14 @@ using System.Text;
 
 namespace PurrNet.Services.Capture
 {
-    /// <summary>How a column's numbers are written: the difference from the row before, or the bits that changed.</summary>
+    /// <summary>How a column is encoded: difference from the previous row, or changed bits.</summary>
     public enum PartColumnKind : byte
     {
         Delta = 0,
         Bits = 1
     }
 
-    /// <summary>
-    /// One column of a stream. Every value is a whole number in the file; <see cref="scale"/> says what a
-    /// fractional value was multiplied by before it was rounded (1000: thousandths), 0 for numbers that were whole
-    /// to begin with.
-    /// </summary>
+    /// <summary>One column of a stream. <see cref="scale"/> is the multiplier applied before rounding, 0 for whole numbers.</summary>
     public readonly struct PartColumn
     {
         public readonly string name;
@@ -34,25 +30,7 @@ namespace PurrNet.Services.Capture
         public static PartColumn Bits(string name) => new PartColumn(name, 0, PartColumnKind.Bits);
     }
 
-    /// <summary>
-    /// Writes a <c>.purrpart</c> file: what one player's device did during a match (camera, input), kept apart from
-    /// the game's own traffic. No Unity types: the same code runs in tests outside the engine.
-    /// <para>
-    /// The file is the eight bytes <c>PURRPART</c>, a version byte, then records: a kind byte (bit 7 set when the
-    /// payload is deflated), the payload's length as a varint, the payload. A header (JSON) comes first, a stream
-    /// record (JSON) before a stream's first rows, notes (JSON) wherever something is worth saying once, and a
-    /// footer (JSON) when the file was closed properly. A file that ends without one is complete up to its last
-    /// record.
-    /// </para>
-    /// <para>
-    /// Rows wait in memory until <see cref="EndChunk"/> writes them as one chunk record: the number of blocks, then
-    /// per stream its id, its row count and its columns one after the other, the tick first. A value is written as
-    /// the zigzag difference from the row above it (<see cref="PartColumnKind.Delta"/>) or XORed with it
-    /// (<see cref="PartColumnKind.Bits"/>); the first row of a chunk counts from zero, so every chunk reads on its
-    /// own. A stream holds its last row until the next one: <see cref="WriteChanged"/> leaves out rows that say
-    /// nothing new.
-    /// </para>
-    /// </summary>
+    /// <summary>Writes a <c>.purrpart</c> file: one player's per-tick streams for a match.</summary>
     public sealed class PartWriter : IDisposable
     {
         public const byte KindHeader = 1, KindStream = 2, KindChunk = 3, KindNote = 4, KindFooter = 5;
@@ -60,6 +38,7 @@ namespace PurrNet.Services.Capture
         public const byte Version = 1;
         public const string Extension = ".purrpart";
 
+        // Layout: magic, version byte, then records (kind byte with bit 7 = deflated, varint length, payload).
         static readonly byte[] Magic = Encoding.ASCII.GetBytes("PURRPART");
 
         sealed class StreamState
@@ -100,7 +79,7 @@ namespace PurrNet.Services.Capture
             WriteJson(KindHeader, headerJson);
         }
 
-        /// <summary>Declares a stream and returns the id its rows are written with. Every row starts with its tick.</summary>
+        /// <summary>Declares a stream and returns its id. Every row starts with its tick.</summary>
         public int AddStream(string name, params PartColumn[] columns)
         {
             var state = new StreamState

@@ -16,26 +16,7 @@ using UnityEngine.SceneManagement;
 
 namespace PurrNet.Services.Editor.Capture
 {
-    /// <summary>
-    /// Notes what a release build is, so the traffic its players send through the PurrTransport relay can be read
-    /// later: which build it is, its script assemblies (what every network message looks like), its network prefab
-    /// lists, and the network objects and colliders of its scenes.
-    /// <para>
-    /// The build itself is not slowed down: no prefab is loaded, nothing is compressed and the network is not
-    /// touched. Scenes are described as they are built, for two seconds at most over the whole build. Everything
-    /// else (describing prefabs, compressing, sending) is <see cref="BuildSyncWorker"/>'s, after the build.
-    /// </para>
-    /// <para>
-    /// It only does anything for a build that is not a development build, of a project linked to a PurrNet project.
-    /// Whether the project wants it is the website's answer when the sync is sent. Nothing here can fail a build:
-    /// whatever goes wrong, the build goes on without it.
-    /// </para>
-    /// <para>
-    /// With the environment variable <c>PURRSERVICES_BUILD_SYNC</c> set to <c>dry-run</c>, a build of any project
-    /// (linked or not) is described in full and nothing is sent: what would have been sent, and what it cost, is left
-    /// in <see cref="DryRunFolder"/>.
-    /// </para>
-    /// </summary>
+    /// <summary>Uploads metadata for relay capture. Set <c>PURRSERVICES_BUILD_SYNC=dry-run</c> to only write it locally.</summary>
     internal sealed class BuildSync : IPreprocessBuildWithReport, IProcessSceneWithReport, IPostBuildPlayerScriptDLLs,
         IPostprocessBuildWithReport
     {
@@ -48,10 +29,6 @@ namespace PurrNet.Services.Editor.Capture
         public const string ScenesLaterFile = "scenes-later.tsv";
         public const string DryRunFolder = "Library/PurrServices/SyncDryRun";
 
-        /// <summary>
-        /// Time the build may spend on colliders and meshes. Past it a scene's network objects are still described
-        /// (they are what its traffic names, and cheap), and its colliders are described after the build.
-        /// </summary>
         const double SceneBudgetSeconds = 2;
 
         internal static bool dryRun =>
@@ -122,7 +99,6 @@ namespace PurrNet.Services.Editor.Capture
             }
         }
 
-        /// <summary>The player's script assemblies exist only during the build: they are copied now.</summary>
         public void OnPostBuildPlayerScriptDLLs(BuildReport report)
         {
             if (_describer == null)
@@ -162,12 +138,6 @@ namespace PurrNet.Services.Editor.Capture
             _scenes.RawValue(DescribeScene(_describer, scene, identitiesOnly, _managers));
         }
 
-        /// <summary>
-        /// One scene as JSON: its network objects in the order the game numbers them and, unless
-        /// <paramref name="identitiesOnly"/>, its colliders. The network managers it holds are added to
-        /// <paramref name="managers"/> once the whole scene was described, so a scene that fails leaves nothing half
-        /// written.
-        /// </summary>
         internal static string DescribeScene(SceneDescriber describer, Scene scene, bool identitiesOnly, PartJson managers)
         {
             var roots = scene.GetRootGameObjects();
@@ -179,8 +149,7 @@ namespace PurrNet.Services.Editor.Capture
                     found.Add(ManagerJson(manager, "scene", scene.path));
             }
 
-            // The order the game itself numbers a scene's identities in.
-            var order = new Dictionary<NetworkIdentity, int>();
+            var order = new IdentityOrder();
             try
             {
                 _identities.Clear();
@@ -188,16 +157,39 @@ namespace PurrNet.Services.Editor.Capture
                 for (int i = 0; i < _identities.Count; i++)
                 {
                     if (_identities[i])
-                        order[_identities[i]] = i;
+                        order.net[_identities[i]] = i;
                 }
             }
             catch (Exception)
             {
-                order.Clear();
+                order.net.Clear();
             }
             finally
             {
                 _identities.Clear();
+            }
+
+            try
+            {
+                // PurrDiction numbers scene objects over PurrSceneInfo's root order when there is one.
+                List<GameObject> ordered = null;
+                foreach (var root in roots)
+                {
+                    if (root.TryGetComponent<PurrSceneInfo>(out var info) && info.rootGameObjects != null)
+                    {
+                        ordered = info.rootGameObjects;
+                        break;
+                    }
+                }
+                foreach (var root in ordered ?? new List<GameObject>(roots))
+                {
+                    if (root && root.scene.handle == scene.handle)
+                        SceneDescriber.AddSideOrder(root, order);
+                }
+            }
+            catch (Exception)
+            {
+                order.side.Clear();
             }
 
             var json = new PartJson();
@@ -231,7 +223,6 @@ namespace PurrNet.Services.Editor.Capture
             return json.ToString();
         }
 
-        /// <summary>A network manager's settings: what it ticks at, its fields and its transports.</summary>
         internal static string ManagerJson(NetworkManager manager, string where, string path)
         {
             var json = new PartJson().BeginObject().Prop(where, path).Prop("name", manager.name)
@@ -243,7 +234,6 @@ namespace PurrNet.Services.Editor.Capture
             return json.EndArray().EndObject().ToString();
         }
 
-        /// <summary>Writes what the build is to the sync folder, for the worker to finish and send.</summary>
         static void Write(BuildReport report)
         {
             var watch = Stopwatch.StartNew();
@@ -275,13 +265,10 @@ namespace PurrNet.Services.Editor.Capture
             assemblies.EndArray();
             assemblyFacts.EndObject();
 
-            // Collision meshes and terrain heights of the build's scenes.
             foreach (var blob in _describer.blobs)
                 KeepRaw(folder, blobs, blob.Key, blob.Value.kind, blob.Value.data);
             _describer.blobs.Clear();
 
-            // Scenes loaded through Addressables are not part of the player build: none of them went through
-            // OnProcessScene. They are described in full after the build, like scenes past the time budget.
             var addressableScenes = new PartJson().BeginArray();
             foreach (var path in AddressableScenes())
             {
@@ -294,7 +281,7 @@ namespace PurrNet.Services.Editor.Capture
             var named = NamedBuildTarget.FromBuildTargetGroup(group);
             string netcode = PurrNet.Utils.PurrMetadata.version;
             var manifest = new PartJson().BeginObject()
-                .Prop("format", "purrbuild").Prop("version", 3)
+                .Prop("format", "purrbuild").Prop("version", 4)
                 .Prop("build", build)
                 .Prop("project", PurrServicesProjectLink.buildProjectId)
                 .Prop("game", Application.productName).Prop("gameVersion", Application.version)
@@ -331,16 +318,10 @@ namespace PurrNet.Services.Editor.Capture
             File.WriteAllText(Path.Combine(folder, QueueFile), queue.ToString());
             File.WriteAllText(Path.Combine(folder, ScenesLaterFile), _scenesLater.ToString());
             File.WriteAllText(Path.Combine(folder, RequestFile), request.ToString());
-            // Written last: a folder without it was not finished and is thrown away.
+            // Must be written last: folders without it are treated as unfinished.
             File.WriteAllText(Path.Combine(folder, BaseFile), manifest.ToString());
         }
 
-        /// <summary>
-        /// The project's network prefab lists, read through their serialized fields so that no prefab is loaded:
-        /// each list with its entries in order, by asset GUID, and the lists it links to. That order is what the game
-        /// numbers prefabs by. Every prefab also goes into <paramref name="queue"/> with its path and a fingerprint
-        /// that changes when the prefab or anything it depends on does; the worker describes them later.
-        /// </summary>
         static PartJson PrefabLists(StringBuilder queue)
         {
             var lists = new PartJson().BeginArray();
@@ -353,7 +334,8 @@ namespace PurrNet.Services.Editor.Capture
                 string path = AssetDatabase.GUIDToAssetPath(guid);
                 if (string.IsNullOrEmpty(path))
                     return;
-                queue.Append(guid).Append('\t').Append(AssetDatabase.GetAssetDependencyHash(path).ToString())
+                queue.Append(guid).Append('\t').Append(SceneDescriber.Version).Append(':')
+                    .Append(AssetDatabase.GetAssetDependencyHash(path).ToString())
                     .Append('\t').Append(path).Append('\n');
             }
 
@@ -392,18 +374,20 @@ namespace PurrNet.Services.Editor.Capture
                 }
             }
 
-            AddLists("t:NetworkPrefabs", "prefabs", "prefabs", entry =>
+            string GuidOrPrefab(SerializedProperty entry)
             {
                 string guid = entry.FindPropertyRelative("guid")?.stringValue;
                 if (!string.IsNullOrEmpty(guid))
                     return guid;
-                // A list written before entries kept their GUID: ask the reference where it points.
                 var prefab = entry.FindPropertyRelative("prefab")?.objectReferenceValue;
                 return prefab ? AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(prefab)) : null;
-            }, "linkedNetworkPrefabs");
+            }
 
-            // Lists whose prefabs are loaded through Addressables. The type only exists in projects that have
-            // Addressables; without it nothing is found.
+            AddLists("t:NetworkPrefabs", "prefabs", "prefabs", GuidOrPrefab, "linkedNetworkPrefabs");
+
+            // PurrDiction: a predicted spawn's prefab id is its index in the PredictionManager's list.
+            AddLists("t:PredictedPrefabs", "predicted", "prefabs", GuidOrPrefab, "linkedPredictedPrefabs");
+
             AddLists("t:AddressableNetworkPrefabs", "addressable", "_entries",
                 entry => entry.FindPropertyRelative("asset")?.FindPropertyRelative("m_AssetGUID")?.stringValue,
                 "linkedAddressablePrefabs");
@@ -411,10 +395,6 @@ namespace PurrNet.Services.Editor.Capture
             return lists.EndArray();
         }
 
-        /// <summary>
-        /// The scenes the project's Addressables groups hold, minus those in the build list. Read through reflection:
-        /// Addressables is optional, and without it there are none. A group's folder entry counts every scene below it.
-        /// </summary>
         static List<string> AddressableScenes()
         {
             var found = new SortedSet<string>(StringComparer.Ordinal);
@@ -450,7 +430,6 @@ namespace PurrNet.Services.Editor.Capture
             return new List<string>(found);
         }
 
-        /// <summary>Puts a blob's bytes in the folder as they are; the worker compresses them after the build.</summary>
         static void KeepRaw(string folder, StringBuilder blobs, string hash, string kind, byte[] data)
         {
             File.WriteAllBytes(Path.Combine(folder, RawFolder, hash), data);

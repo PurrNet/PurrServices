@@ -12,18 +12,7 @@ using System.Runtime.InteropServices;
 
 namespace PurrNet.Services
 {
-    /// <summary>
-    /// Whether this device looks like it is in a region whose privacy laws keep data gathering off: the EEA (the EU,
-    /// Iceland, Liechtenstein, Norway), the UK and Switzerland. It is worked out on the device, from its time zone, its
-    /// region setting and the country sources added with <see cref="AddCountrySource"/> (PurrServices.Steam adds Steam's
-    /// country): nothing is sent anywhere to find out. A device is restricted when any of them points at such a
-    /// country, and when none of them says where it is.
-    /// <para>
-    /// A person can decide for their own machine with the <see cref="EnvironmentVariable"/> environment variable:
-    /// <c>1</c> allows gathering there whatever the region, <c>0</c> never allows it. A game decides for its players
-    /// with <see cref="overrideRestricted"/>, which comes first.
-    /// </para>
-    /// </summary>
+    /// <summary>Whether privacy law (EEA, UK, Switzerland) keeps data gathering off on this device. Checked locally.</summary>
     public static class DataRegion
     {
         const int RefreshMs = 30000;
@@ -57,21 +46,16 @@ namespace PurrNet.Services
 
         static readonly List<Func<string>> CountrySources = new List<Func<string>>();
 
-        /// <summary>
-        /// Nothing made in the editor or on a CI machine is ever sent, so where their players are does not keep
-        /// them off. Tests turn it off to see what a build does.
-        /// </summary>
         internal static bool ignoreInEditorAndCI = Application.isEditor || CaptureEnvironment.runningOnCI;
 
         /// <summary>Whether data about this machine's own player may be gathered.</summary>
         public static bool dataCollectionAllowed => ignoreInEditorAndCI || !isRestricted;
 
-        /// <summary>The environment variable a person sets to decide for their own machine: 1 allows, 0 forbids.</summary>
+        /// <summary>Environment variable overriding the region check: 1 allows, 0 forbids.</summary>
         public const string EnvironmentVariable = "PURRSERVICES_DATA_COLLECTION";
 
         static readonly bool? EnvironmentRestricted = ParseEnvironment(Read(() => Environment.GetEnvironmentVariable(EnvironmentVariable)));
 
-        /// <summary>What a value of <see cref="EnvironmentVariable"/> means for <see cref="isRestricted"/>; null when it says nothing.</summary>
         internal static bool? ParseEnvironment(string value)
         {
             switch (value?.Trim().ToLowerInvariant())
@@ -95,10 +79,7 @@ namespace PurrNet.Services
         static bool _restricted;
         static int _checkedAt;
 
-        /// <summary>
-        /// Replaces what the device says: true or false decide <see cref="isRestricted"/>, null goes back to the
-        /// device. For games that ask their players for consent, and for development machines.
-        /// </summary>
+        /// <summary>Overrides the region check; null uses the device. Use it for player consent.</summary>
         public static bool? overrideRestricted { get; set; }
 
         /// <summary>True when data about this device's player must not be gathered.</summary>
@@ -122,10 +103,7 @@ namespace PurrNet.Services
             }
         }
 
-        /// <summary>
-        /// Adds a source of the device's country as an ISO 3166 two-letter code (a platform's account or IP
-        /// country). It returns null or an empty string, or throws, when it does not know.
-        /// </summary>
+        /// <summary>Adds a country source returning an ISO 3166 two-letter code, or null when unknown.</summary>
         public static void AddCountrySource(Func<string> source)
         {
             if (source == null || CountrySources.Contains(source))
@@ -137,7 +115,7 @@ namespace PurrNet.Services
         public static bool IsRestrictedCountry(string isoCode) =>
             !string.IsNullOrEmpty(isoCode) && RestrictedCountries.Contains(isoCode.Trim());
 
-        /// <summary>Whether an IANA (Europe/Berlin) or Windows (W. Europe Standard Time) time zone is in a restricted region.</summary>
+        /// <summary>Whether an IANA or Windows time zone is in a restricted region.</summary>
         public static bool IsRestrictedTimeZone(string timeZoneId)
         {
             if (string.IsNullOrEmpty(timeZoneId))
