@@ -39,17 +39,35 @@ wait in all. Nothing is sent during a match.
 "Syncing with PurrServices" among its background tasks and sends:
 
 - the build's id, Unity and PurrNet versions, platform and scripting defines;
-- the script assemblies that use PurrNet (they say what every network message looks like);
-- the network prefab lists, and for each network prefab and each scene in the build list: its network components
-  and its colliders, with collision meshes and terrain heights.
+- the build's managed assemblies: every script assembly as the player got it (after code generation, PurrNet's
+  own included) and every managed plugin DLL the build ships. Network messages are read later by the build's own
+  code, custom packers included. Unity's engine modules and .NET's own libraries are named, not sent. An assembly
+  that did not change since an earlier build is not sent again;
+- the network prefab lists, and for each network prefab, each scene in the build list and each scene in the
+  project's Addressables groups: its network components and its colliders, with collision meshes and terrain
+  heights.
 
 Nothing about how the game looks is sent: no renderers, drawn meshes, materials, textures or audio. Inspector values
 are sent for PurrNet's own components only, not for the game's scripts.
 
-The build itself is not slowed down. Prefabs are described afterwards, one at a time and only while Unity is not
-the window being worked in; uploads are paced; a prefab or mesh that was sent before is not sent again. Without a
-network nothing waits: the data stays in `Library/PurrServices/Sync` for the next build. A build made from the
-command line describes prefabs for at most twenty seconds and gives up after three minutes in all.
+The build itself is barely slowed down: it copies its script assemblies once they are compiled (Unity deletes
+them when the build ends) and spends at most two seconds on scene colliders; the network objects of every scene are
+always described. Prefabs, Addressables scenes and the colliders of scenes past those two seconds are described
+afterwards, one at a
+time and only while Unity is not the window being worked in (a scene is opened additively and closed again); uploads
+are paced; a prefab, mesh or assembly that was sent before is not sent again. Without a network nothing waits: the
+data stays in `Library/PurrServices/Sync` for the next build. A build made from the command line describes prefabs
+for at most twenty seconds and gives up after three minutes in all; scenes cannot be opened while a build runs, so a
+build machine finishes them with a second step after the build:
+
+```
+Unity -batchmode -quit -projectPath <project> -executeMethod PurrNet.Services.Editor.Capture.BuildSyncWorker.SyncPending
+```
+
+**Measuring what a build sends.** With the environment variable `PURRSERVICES_BUILD_SYNC=dry-run`, a release build
+of any project, linked or not, is described in full with no time limits and nothing is sent. The result (manifest,
+compressed blobs and `report.json` with counts, bytes and time per kind) is left in
+`Library/PurrServices/SyncDryRun/<build>`.
 
 ## Turning it off
 

@@ -72,6 +72,15 @@ namespace PurrNet.Services.Capture
             return this;
         }
 
+        /// <summary>A value in an array that is JSON already.</summary>
+        public PartJson RawValue(string json)
+        {
+            Separate();
+            _text.Append(string.IsNullOrEmpty(json) ? "null" : json);
+            _needsComma = true;
+            return this;
+        }
+
         /// <summary>A number in an array.</summary>
         public PartJson Value(double value)
         {

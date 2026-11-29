@@ -1,7 +1,9 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Reflection;
 using System.Text;
 using PurrNet.Modules;
 using PurrNet.Services.Capture;
@@ -28,8 +30,14 @@ namespace PurrNet.Services.Editor.Capture
     /// Whether the project wants it is the website's answer when the sync is sent. Nothing here can fail a build:
     /// whatever goes wrong, the build goes on without it.
     /// </para>
+    /// <para>
+    /// With the environment variable <c>PURRSERVICES_BUILD_SYNC</c> set to <c>dry-run</c>, a build of any project
+    /// (linked or not) is described in full and nothing is sent: what would have been sent, and what it cost, is left
+    /// in <see cref="DryRunFolder"/>.
+    /// </para>
     /// </summary>
-    internal sealed class BuildSync : IPreprocessBuildWithReport, IProcessSceneWithReport, IPostprocessBuildWithReport
+    internal sealed class BuildSync : IPreprocessBuildWithReport, IProcessSceneWithReport, IPostBuildPlayerScriptDLLs,
+        IPostprocessBuildWithReport
     {
         public const string Folder = "Library/PurrServices/Sync";
         public const string BaseFile = "base.json";
@@ -37,15 +45,25 @@ namespace PurrNet.Services.Editor.Capture
         public const string QueueFile = "prefabs.tsv";
         public const string BlobsFile = "blobs.tsv";
         public const string RawFolder = "blobs-raw";
+        public const string ScenesLaterFile = "scenes-later.tsv";
+        public const string DryRunFolder = "Library/PurrServices/SyncDryRun";
 
-        const long MaxAssemblyBytes = 64L * 1024 * 1024;
+        /// <summary>
+        /// Time the build may spend on colliders and meshes. Past it a scene's network objects are still described
+        /// (they are what its traffic names, and cheap), and its colliders are described after the build.
+        /// </summary>
         const double SceneBudgetSeconds = 2;
+
+        internal static bool dryRun =>
+            string.Equals(Environment.GetEnvironmentVariable("PURRSERVICES_BUILD_SYNC"), "dry-run", StringComparison.OrdinalIgnoreCase);
 
         static SceneDescriber _describer;
         static PartJson _scenes;
         static PartJson _managers;
         static Stopwatch _sceneTime;
         static int _scenesSkipped;
+        static long _stageMs = -1;
+        static readonly StringBuilder _scenesLater = new StringBuilder();
         static readonly List<NetworkIdentity> _identities = new List<NetworkIdentity>();
 
         public int callbackOrder => 32000;
@@ -57,6 +75,8 @@ namespace PurrNet.Services.Editor.Capture
             _managers = null;
             _sceneTime = null;
             _scenesSkipped = 0;
+            _stageMs = -1;
+            _scenesLater.Clear();
         }
 
         public void OnPreprocessBuild(BuildReport report)
@@ -66,8 +86,9 @@ namespace PurrNet.Services.Editor.Capture
             {
                 if ((report.summary.options & BuildOptions.Development) != 0)
                     return;
-                if (!PurrServicesProjectLink.isBuildLinked)
+                if (!PurrServicesProjectLink.isBuildLinked && !dryRun)
                     return;
+                BuildAssemblies.Unstage();
                 _describer = new SceneDescriber();
                 _scenes = new PartJson().BeginArray();
                 _managers = new PartJson().BeginArray();
@@ -83,22 +104,38 @@ namespace PurrNet.Services.Editor.Capture
         {
             if (report == null || _describer == null)
                 return;
-            if (_sceneTime.Elapsed.TotalSeconds >= SceneBudgetSeconds)
-            {
-                _scenesSkipped++;
-                return;
-            }
+            bool later = _sceneTime.Elapsed.TotalSeconds >= SceneBudgetSeconds;
             _sceneTime.Start();
             try
             {
-                AddScene(scene);
+                AddScene(scene, later);
+                if (later)
+                    _scenesLater.Append(scene.buildIndex).Append('\t').Append(scene.path).Append('\n');
             }
             catch (Exception)
             {
-                Reset();
-                return;
+                _scenesSkipped++;
             }
-            _sceneTime.Stop();
+            finally
+            {
+                _sceneTime.Stop();
+            }
+        }
+
+        /// <summary>The player's script assemblies exist only during the build: they are copied now.</summary>
+        public void OnPostBuildPlayerScriptDLLs(BuildReport report)
+        {
+            if (_describer == null)
+                return;
+            var watch = Stopwatch.StartNew();
+            try
+            {
+                BuildAssemblies.Stage();
+            }
+            catch (Exception)
+            {
+            }
+            _stageMs = watch.ElapsedMilliseconds;
         }
 
         public void OnPostprocessBuild(BuildReport report)
@@ -115,26 +152,31 @@ namespace PurrNet.Services.Editor.Capture
             }
             finally
             {
+                BuildAssemblies.Unstage();
                 Reset();
             }
         }
 
-        static void AddScene(Scene scene)
+        static void AddScene(Scene scene, bool identitiesOnly)
+        {
+            _scenes.RawValue(DescribeScene(_describer, scene, identitiesOnly, _managers));
+        }
+
+        /// <summary>
+        /// One scene as JSON: its network objects in the order the game numbers them and, unless
+        /// <paramref name="identitiesOnly"/>, its colliders. The network managers it holds are added to
+        /// <paramref name="managers"/> once the whole scene was described, so a scene that fails leaves nothing half
+        /// written.
+        /// </summary>
+        internal static string DescribeScene(SceneDescriber describer, Scene scene, bool identitiesOnly, PartJson managers)
         {
             var roots = scene.GetRootGameObjects();
 
+            var found = new List<string>();
             foreach (var root in roots)
             {
                 foreach (var manager in root.GetComponentsInChildren<NetworkManager>(true))
-                {
-                    _managers.BeginObject().Prop("scene", scene.path).Prop("name", manager.name)
-                        .Prop("tickRate", manager.tickRate)
-                        .Raw("fields", EditorJsonUtility.ToJson(manager));
-                    _managers.Key("transports").BeginArray();
-                    foreach (var transport in manager.GetComponentsInChildren<GenericTransport>(true))
-                        _managers.Value(transport.GetType().FullName);
-                    _managers.EndArray().EndObject();
-                }
+                    found.Add(ManagerJson(manager, "scene", scene.path));
             }
 
             // The order the game itself numbers a scene's identities in.
@@ -153,21 +195,58 @@ namespace PurrNet.Services.Editor.Capture
             {
                 order.Clear();
             }
+            finally
+            {
+                _identities.Clear();
+            }
 
-            _describer.ResetCount();
-            _scenes.BeginObject().Prop("index", scene.buildIndex).Prop("path", scene.path).Prop("name", scene.name)
-                .Key("roots").BeginArray();
-            foreach (var root in roots)
-                _describer.Describe(_scenes, root, order, false);
-            _scenes.EndArray();
-            if (_describer.truncated)
-                _scenes.Prop("truncated", true);
-            _scenes.EndObject();
+            var json = new PartJson();
+            describer.ResetCount();
+            describer.identitiesOnly = identitiesOnly;
+            describer.skipEditorOnly = true;
+            try
+            {
+                json.BeginObject().Prop("index", scene.buildIndex).Prop("path", scene.path).Prop("name", scene.name);
+                if (identitiesOnly)
+                    json.Prop("collidersLater", true);
+                json.Key("roots").BeginArray();
+                foreach (var root in roots)
+                    describer.Describe(json, root, order, false);
+                json.EndArray();
+                if (describer.truncated)
+                    json.Prop("truncated", true);
+                json.EndObject();
+            }
+            finally
+            {
+                describer.identitiesOnly = false;
+                describer.skipEditorOnly = false;
+            }
+
+            if (managers != null)
+            {
+                foreach (var manager in found)
+                    managers.RawValue(manager);
+            }
+            return json.ToString();
+        }
+
+        /// <summary>A network manager's settings: what it ticks at, its fields and its transports.</summary>
+        internal static string ManagerJson(NetworkManager manager, string where, string path)
+        {
+            var json = new PartJson().BeginObject().Prop(where, path).Prop("name", manager.name)
+                .Prop("tickRate", manager.tickRate)
+                .Raw("fields", EditorJsonUtility.ToJson(manager));
+            json.Key("transports").BeginArray();
+            foreach (var transport in manager.GetComponentsInChildren<GenericTransport>(true))
+                json.Value(transport.GetType().FullName);
+            return json.EndArray().EndObject().ToString();
         }
 
         /// <summary>Writes what the build is to the sync folder, for the worker to finish and send.</summary>
         static void Write(BuildReport report)
         {
+            var watch = Stopwatch.StartNew();
             string build = report.summary.guid.ToString().ToLowerInvariant();
             var summary = report.summary;
             string folder = Path.Combine(Folder, build);
@@ -190,19 +269,32 @@ namespace PurrNet.Services.Editor.Capture
             rules.EndArray();
 
             var assemblies = new PartJson().BeginArray();
-            AddAssemblies(assemblies, folder, blobs);
+            var assemblyFacts = new PartJson().BeginObject();
+            BuildAssemblies.Describe(summary.platform, assemblies, assemblyFacts,
+                (hash, data) => KeepRaw(folder, blobs, hash, "assembly", data));
             assemblies.EndArray();
+            assemblyFacts.EndObject();
 
             // Collision meshes and terrain heights of the build's scenes.
             foreach (var blob in _describer.blobs)
                 KeepRaw(folder, blobs, blob.Key, blob.Value.kind, blob.Value.data);
             _describer.blobs.Clear();
 
+            // Scenes loaded through Addressables are not part of the player build: none of them went through
+            // OnProcessScene. They are described in full after the build, like scenes past the time budget.
+            var addressableScenes = new PartJson().BeginArray();
+            foreach (var path in AddressableScenes())
+            {
+                addressableScenes.Value(path);
+                _scenesLater.Append(-1).Append('\t').Append(path).Append('\n');
+            }
+            addressableScenes.EndArray();
+
             var group = BuildPipeline.GetBuildTargetGroup(summary.platform);
             var named = NamedBuildTarget.FromBuildTargetGroup(group);
             string netcode = PurrNet.Utils.PurrMetadata.version;
             var manifest = new PartJson().BeginObject()
-                .Prop("format", "purrbuild").Prop("version", 2)
+                .Prop("format", "purrbuild").Prop("version", 3)
                 .Prop("build", build)
                 .Prop("project", PurrServicesProjectLink.buildProjectId)
                 .Prop("game", Application.productName).Prop("gameVersion", Application.version)
@@ -217,7 +309,14 @@ namespace PurrNet.Services.Editor.Capture
                 .Raw("rules", rules.ToString())
                 .Raw("prefabLists", lists.ToString())
                 .Raw("scenes", _scenes.EndArray().ToString())
+                .Raw("addressableScenes", addressableScenes.ToString())
                 .Raw("assemblies", assemblies.ToString())
+                .Raw("assemblyFacts", assemblyFacts.ToString())
+                .Raw("timing", new PartJson().BeginObject()
+                    .Prop("scenesMs", (long)_sceneTime.Elapsed.TotalMilliseconds)
+                    .Prop("stageMs", _stageMs)
+                    .Prop("writeMs", watch.ElapsedMilliseconds)
+                    .EndObject().ToString())
                 .EndObject();
 
             var request = new PartJson().BeginObject()
@@ -230,6 +329,7 @@ namespace PurrNet.Services.Editor.Capture
 
             File.WriteAllText(Path.Combine(folder, BlobsFile), blobs.ToString());
             File.WriteAllText(Path.Combine(folder, QueueFile), queue.ToString());
+            File.WriteAllText(Path.Combine(folder, ScenesLaterFile), _scenesLater.ToString());
             File.WriteAllText(Path.Combine(folder, RequestFile), request.ToString());
             // Written last: a folder without it was not finished and is thrown away.
             File.WriteAllText(Path.Combine(folder, BaseFile), manifest.ToString());
@@ -312,47 +412,42 @@ namespace PurrNet.Services.Editor.Capture
         }
 
         /// <summary>
-        /// The build's script assemblies, as the player runs them. Every one is listed with its hash; the ones that
-        /// use PurrNet (the game's own code) are kept whole, since they say what every network message looks like.
+        /// The scenes the project's Addressables groups hold, minus those in the build list. Read through reflection:
+        /// Addressables is optional, and without it there are none. A group's folder entry counts every scene below it.
         /// </summary>
-        static void AddAssemblies(PartJson list, string folder, StringBuilder blobs)
+        static List<string> AddressableScenes()
         {
-            string source = null;
-            foreach (var candidate in new[] { "Library/Bee/PlayerScriptAssemblies", "Library/PlayerScriptAssemblies" })
+            var found = new SortedSet<string>(StringComparer.Ordinal);
+            try
             {
-                if (Directory.Exists(candidate))
+                var holder = Type.GetType("UnityEditor.AddressableAssets.AddressableAssetSettingsDefaultObject, Unity.Addressables.Editor");
+                var settings = holder?.GetProperty("Settings", BindingFlags.Public | BindingFlags.Static)?.GetValue(null);
+                if (settings == null || !(settings.GetType().GetProperty("groups")?.GetValue(settings) is IEnumerable groups))
+                    return new List<string>();
+                foreach (var group in groups)
                 {
-                    source = candidate;
-                    break;
+                    if (group == null || !(group.GetType().GetProperty("entries")?.GetValue(group) is IEnumerable entries))
+                        continue;
+                    foreach (var entry in entries)
+                    {
+                        if (!(entry?.GetType().GetProperty("AssetPath")?.GetValue(entry) is string path) || string.IsNullOrEmpty(path))
+                            continue;
+                        if (path.EndsWith(".unity", StringComparison.OrdinalIgnoreCase))
+                            found.Add(path);
+                        else if (AssetDatabase.IsValidFolder(path))
+                        {
+                            foreach (var guid in AssetDatabase.FindAssets("t:Scene", new[] { path }))
+                                found.Add(AssetDatabase.GUIDToAssetPath(guid));
+                        }
+                    }
                 }
+                foreach (var scene in EditorBuildSettings.scenes)
+                    found.Remove(scene.path);
             }
-            if (source == null)
-                return;
-
-            var marker = Encoding.UTF8.GetBytes("PurrNet.Runtime");
-            long kept = 0;
-            foreach (var path in Directory.GetFiles(source, "*.dll"))
+            catch (Exception)
             {
-                byte[] data;
-                try
-                {
-                    data = File.ReadAllBytes(path);
-                }
-                catch (Exception)
-                {
-                    continue;
-                }
-
-                string name = Path.GetFileName(path);
-                string hash = SceneDescriber.Hash(data);
-                bool keep = IsGameAssembly(name) && Contains(data, marker) && kept + data.Length <= MaxAssemblyBytes;
-                if (keep)
-                {
-                    kept += data.Length;
-                    KeepRaw(folder, blobs, hash, "assembly", data);
-                }
-                list.BeginObject().Prop("name", name).Prop("hash", hash).Prop("size", data.Length).Prop("kept", keep).EndObject();
             }
+            return new List<string>(found);
         }
 
         /// <summary>Puts a blob's bytes in the folder as they are; the worker compresses them after the build.</summary>
@@ -360,32 +455,6 @@ namespace PurrNet.Services.Editor.Capture
         {
             File.WriteAllBytes(Path.Combine(folder, RawFolder, hash), data);
             blobs.Append(hash).Append('\t').Append(kind).Append('\t').Append(data.Length).Append('\n');
-        }
-
-        static bool IsGameAssembly(string name)
-        {
-            foreach (var prefix in new[] { "PurrNet.", "PurrServices.", "Unity.", "UnityEngine.", "UnityEditor.", "System.", "Mono.", "mscorlib", "netstandard" })
-            {
-                if (name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                    return false;
-            }
-            return true;
-        }
-
-        static bool Contains(byte[] data, byte[] marker)
-        {
-            int last = data.Length - marker.Length;
-            for (int i = 0; i <= last; i++)
-            {
-                if (data[i] != marker[0])
-                    continue;
-                int j = 1;
-                while (j < marker.Length && data[i + j] == marker[j])
-                    j++;
-                if (j == marker.Length)
-                    return true;
-            }
-            return false;
         }
     }
 }

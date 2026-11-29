@@ -40,6 +40,15 @@ namespace PurrNet.Services.Editor.Capture
         public int nodes { get; private set; }
         public bool truncated { get; private set; }
 
+        /// <summary>Describes network objects only, no colliders: what a build has time for once its budget is spent.</summary>
+        public bool identitiesOnly;
+
+        /// <summary>
+        /// Leaves out objects tagged EditorOnly. A build strips them from its scenes (not from prefabs), and a scene
+        /// described after the build must agree with what the player got.
+        /// </summary>
+        public bool skipEditorOnly;
+
         /// <summary>Starts counting objects again: the limit is per description.</summary>
         public void ResetCount()
         {
@@ -83,14 +92,16 @@ namespace PurrNet.Services.Editor.Capture
 
         bool Interesting(Transform transform)
         {
+            if (skipEditorOnly && transform.CompareTag("EditorOnly"))
+                return false;
             if (transform.GetComponent<NetworkIdentity>())
                 return true;
 #if UNITY_PHYSICS_3D
-            if (transform.GetComponent<Collider>())
+            if (!identitiesOnly && transform.GetComponent<Collider>())
                 return true;
 #endif
 #if UNITY_PHYSICS_2D
-            if (transform.GetComponent<Collider2D>())
+            if (!identitiesOnly && transform.GetComponent<Collider2D>())
                 return true;
 #endif
             for (int i = 0; i < transform.childCount; i++)
@@ -173,10 +184,12 @@ namespace PurrNet.Services.Editor.Capture
             json.EndObject();
         }
 
-        static bool Wanted(Component component)
+        bool Wanted(Component component)
         {
             if (component is NetworkIdentity)
                 return true;
+            if (identitiesOnly)
+                return false;
 #if UNITY_PHYSICS_3D
             if (component is Collider)
                 return true;
