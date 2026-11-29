@@ -149,7 +149,7 @@ namespace PurrNet.Services.Editor.Capture
                     found.Add(ManagerJson(manager, "scene", scene.path));
             }
 
-            var order = new Dictionary<NetworkIdentity, int>();
+            var order = new IdentityOrder();
             try
             {
                 _identities.Clear();
@@ -157,16 +157,39 @@ namespace PurrNet.Services.Editor.Capture
                 for (int i = 0; i < _identities.Count; i++)
                 {
                     if (_identities[i])
-                        order[_identities[i]] = i;
+                        order.net[_identities[i]] = i;
                 }
             }
             catch (Exception)
             {
-                order.Clear();
+                order.net.Clear();
             }
             finally
             {
                 _identities.Clear();
+            }
+
+            try
+            {
+                // PurrDiction numbers scene objects over PurrSceneInfo's root order when there is one.
+                List<GameObject> ordered = null;
+                foreach (var root in roots)
+                {
+                    if (root.TryGetComponent<PurrSceneInfo>(out var info) && info.rootGameObjects != null)
+                    {
+                        ordered = info.rootGameObjects;
+                        break;
+                    }
+                }
+                foreach (var root in ordered ?? new List<GameObject>(roots))
+                {
+                    if (root && root.scene.handle == scene.handle)
+                        SceneDescriber.AddSideOrder(root, order);
+                }
+            }
+            catch (Exception)
+            {
+                order.side.Clear();
             }
 
             var json = new PartJson();
@@ -258,7 +281,7 @@ namespace PurrNet.Services.Editor.Capture
             var named = NamedBuildTarget.FromBuildTargetGroup(group);
             string netcode = PurrNet.Utils.PurrMetadata.version;
             var manifest = new PartJson().BeginObject()
-                .Prop("format", "purrbuild").Prop("version", 3)
+                .Prop("format", "purrbuild").Prop("version", 4)
                 .Prop("build", build)
                 .Prop("project", PurrServicesProjectLink.buildProjectId)
                 .Prop("game", Application.productName).Prop("gameVersion", Application.version)
@@ -311,7 +334,8 @@ namespace PurrNet.Services.Editor.Capture
                 string path = AssetDatabase.GUIDToAssetPath(guid);
                 if (string.IsNullOrEmpty(path))
                     return;
-                queue.Append(guid).Append('\t').Append(AssetDatabase.GetAssetDependencyHash(path).ToString())
+                queue.Append(guid).Append('\t').Append(SceneDescriber.Version).Append(':')
+                    .Append(AssetDatabase.GetAssetDependencyHash(path).ToString())
                     .Append('\t').Append(path).Append('\n');
             }
 
@@ -350,14 +374,19 @@ namespace PurrNet.Services.Editor.Capture
                 }
             }
 
-            AddLists("t:NetworkPrefabs", "prefabs", "prefabs", entry =>
+            string GuidOrPrefab(SerializedProperty entry)
             {
                 string guid = entry.FindPropertyRelative("guid")?.stringValue;
                 if (!string.IsNullOrEmpty(guid))
                     return guid;
                 var prefab = entry.FindPropertyRelative("prefab")?.objectReferenceValue;
                 return prefab ? AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(prefab)) : null;
-            }, "linkedNetworkPrefabs");
+            }
+
+            AddLists("t:NetworkPrefabs", "prefabs", "prefabs", GuidOrPrefab, "linkedNetworkPrefabs");
+
+            // PurrDiction: a predicted spawn's prefab id is its index in the PredictionManager's list.
+            AddLists("t:PredictedPrefabs", "predicted", "prefabs", GuidOrPrefab, "linkedPredictedPrefabs");
 
             AddLists("t:AddressableNetworkPrefabs", "addressable", "_entries",
                 entry => entry.FindPropertyRelative("asset")?.FindPropertyRelative("m_AssetGUID")?.stringValue,

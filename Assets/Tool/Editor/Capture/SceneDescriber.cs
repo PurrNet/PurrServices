@@ -9,9 +9,90 @@ using UnityEngine;
 
 namespace PurrNet.Services.Editor.Capture
 {
+    /// <summary>Index of each networked component in the order its system numbers them.</summary>
+    internal sealed class IdentityOrder
+    {
+        public readonly Dictionary<NetworkIdentity, int> net = new Dictionary<NetworkIdentity, int>();
+        public readonly Dictionary<Component, int> side = new Dictionary<Component, int>();
+        public readonly Dictionary<string, int> sideCount = new Dictionary<string, int>();
+    }
+
     internal sealed class SceneDescriber
     {
         public const int MaxNodes = 250000;
+
+        // Part of every prefab fingerprint: bump when descriptions change so cached ones are made again.
+        public const int Version = 2;
+
+        /// <summary>
+        /// Networked components from PurrNet's side systems that are not a NetworkIdentity, such as PurrDiction's
+        /// PredictedIdentity. Found by name, so PurrServices does not depend on those packages.
+        /// </summary>
+        static readonly (string kind, string type)[] SideSystems =
+        {
+            ("predicted", "PurrNet.Prediction.PredictedIdentity, PurrNet.Prediction"),
+        };
+
+        static (string kind, Type type)[] _sideTypes;
+
+        internal static (string kind, Type type)[] sideTypes
+        {
+            get
+            {
+                if (_sideTypes != null)
+                    return _sideTypes;
+                var found = new List<(string, Type)>();
+                foreach (var (kind, name) in SideSystems)
+                {
+                    var type = Type.GetType(name, false);
+                    if (type != null && typeof(Component).IsAssignableFrom(type))
+                        found.Add((kind, type));
+                }
+                return _sideTypes = found.ToArray();
+            }
+        }
+
+        internal static string SideKind(Component component)
+        {
+            var types = sideTypes;
+            for (int i = 0; i < types.Length; i++)
+            {
+                if (types[i].type.IsInstanceOfType(component))
+                    return types[i].kind;
+            }
+            return null;
+        }
+
+        static bool HasSide(GameObject go)
+        {
+            var types = sideTypes;
+            for (int i = 0; i < types.Length; i++)
+            {
+                if (go.GetComponent(types[i].type))
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Numbers side-system components the way those systems do: GetComponentsInChildren on each root, roots
+        /// in the order this is called.
+        /// </summary>
+        internal static void AddSideOrder(GameObject root, IdentityOrder order)
+        {
+            var types = sideTypes;
+            for (int t = 0; t < types.Length; t++)
+            {
+                string kind = types[t].kind;
+                order.sideCount.TryGetValue(kind, out int next);
+                foreach (var component in root.GetComponentsInChildren(types[t].type, true))
+                {
+                    if (!order.side.ContainsKey(component))
+                        order.side[component] = next++;
+                }
+                order.sideCount[kind] = next;
+            }
+        }
 
         public const int MaxBlobs = 4000;
 
@@ -47,7 +128,7 @@ namespace PurrNet.Services.Editor.Capture
             _components.Clear();
         }
 
-        public void Describe(PartJson json, GameObject root, Dictionary<NetworkIdentity, int> order, bool always)
+        public void Describe(PartJson json, GameObject root, IdentityOrder order, bool always)
         {
             if (Interesting(root.transform))
                 Node(json, root.transform, order);
@@ -55,12 +136,14 @@ namespace PurrNet.Services.Editor.Capture
                 json.BeginObject().Prop("n", root.name).EndObject();
         }
 
-        public Dictionary<NetworkIdentity, int> OrderOf(GameObject root)
+        public IdentityOrder OrderOf(GameObject root)
         {
-            var order = new Dictionary<NetworkIdentity, int>();
+            var order = new IdentityOrder();
             root.GetComponentsInChildren(true, _identities);
             for (int i = 0; i < _identities.Count; i++)
-                order[_identities[i]] = i;
+                order.net[_identities[i]] = i;
+            _identities.Clear();
+            AddSideOrder(root, order);
             return order;
         }
 
@@ -68,7 +151,7 @@ namespace PurrNet.Services.Editor.Capture
         {
             if (skipEditorOnly && transform.CompareTag("EditorOnly"))
                 return false;
-            if (transform.GetComponent<NetworkIdentity>())
+            if (transform.GetComponent<NetworkIdentity>() || HasSide(transform.gameObject))
                 return true;
 #if UNITY_PHYSICS_3D
             if (!identitiesOnly && transform.GetComponent<Collider>())
@@ -86,7 +169,7 @@ namespace PurrNet.Services.Editor.Capture
             return false;
         }
 
-        void Node(PartJson json, Transform transform, Dictionary<NetworkIdentity, int> order)
+        void Node(PartJson json, Transform transform, IdentityOrder order)
         {
             if (nodes >= MaxNodes)
             {
@@ -160,7 +243,7 @@ namespace PurrNet.Services.Editor.Capture
 
         bool Wanted(Component component)
         {
-            if (component is NetworkIdentity)
+            if (component is NetworkIdentity || SideKind(component) != null)
                 return true;
             if (identitiesOnly)
                 return false;
@@ -183,28 +266,20 @@ namespace PurrNet.Services.Editor.Capture
         static PartJson Vector(PartJson json, string name, Vector2 v) =>
             json.Key(name).BeginArray().Value(Round(v.x)).Value(Round(v.y)).EndArray();
 
-        void Describe(PartJson json, Component component, Dictionary<NetworkIdentity, int> order)
+        void Describe(PartJson json, Component component, IdentityOrder order)
         {
             json.BeginObject();
+            string side = component is NetworkIdentity ? null : SideKind(component);
             switch (component)
             {
                 case NetworkIdentity identity:
-                {
-                    var type = identity.GetType();
-                    json.Prop("k", "net").Prop("type", type.FullName + ", " + type.Assembly.GetName().Name);
-                    if (order != null && order.TryGetValue(identity, out int index))
-                        json.Prop("index", index);
-                    if (!identity.enabled)
-                        json.Prop("disabled", true);
-                    // Only PurrNet components' values are sent; the game's own scripts stay private.
-                    if (type.Assembly.GetName().Name.StartsWith("PurrNet", StringComparison.Ordinal))
-                    {
-                        string fields = EditorJsonUtility.ToJson(identity);
-                        if (fields != null && fields.Length <= MaxComponentJson)
-                            json.Raw("fields", fields);
-                    }
+                    json.Prop("k", "net");
+                    Networked(json, identity, order != null && order.net.TryGetValue(identity, out int net) ? net : -1);
                     break;
-                }
+                case Behaviour behaviour when side != null:
+                    json.Prop("k", side);
+                    Networked(json, behaviour, order != null && order.side.TryGetValue(behaviour, out int index) ? index : -1);
+                    break;
 #if UNITY_PHYSICS_3D
                 case BoxCollider box:
                     Shape(json, "box", box);
@@ -302,6 +377,58 @@ namespace PurrNet.Services.Editor.Capture
 #endif
             }
             json.EndObject();
+        }
+
+        static void Networked(PartJson json, Behaviour component, int index)
+        {
+            var type = component.GetType();
+            json.Prop("type", type.FullName + ", " + type.Assembly.GetName().Name);
+            if (index >= 0)
+                json.Prop("index", index);
+            if (!component.enabled)
+                json.Prop("disabled", true);
+            // Only PurrNet components' values are sent; the game's own scripts stay private.
+            if (!type.Assembly.GetName().Name.StartsWith("PurrNet", StringComparison.Ordinal))
+                return;
+            string fields = EditorJsonUtility.ToJson(component);
+            if (fields == null || fields.Length > MaxComponentJson)
+                return;
+            json.Raw("fields", fields);
+            AssetRefs(json, component);
+        }
+
+        // Field JSON holds object references as editor instance ids, which mean nothing outside this editor, so
+        // referenced assets are also named by GUID (for one, the PredictedPrefabs list a PredictionManager spawns from).
+        // Unity's own m_ fields and references inside the same prefab are left out.
+        static void AssetRefs(PartJson json, Component component)
+        {
+            bool any = false;
+            string own = AssetDatabase.GetAssetPath(component);
+            using var serialized = new SerializedObject(component);
+            var property = serialized.GetIterator();
+            while (property.Next(true))
+            {
+                if (property.propertyType != SerializedPropertyType.ObjectReference ||
+                    property.name.StartsWith("m_", StringComparison.Ordinal))
+                    continue;
+                var value = property.objectReferenceValue;
+                if (!value || !EditorUtility.IsPersistent(value))
+                    continue;
+                string path = AssetDatabase.GetAssetPath(value);
+                if (string.IsNullOrEmpty(path) || path == own)
+                    continue;
+                string guid = AssetDatabase.AssetPathToGUID(path);
+                if (string.IsNullOrEmpty(guid))
+                    continue;
+                if (!any)
+                {
+                    any = true;
+                    json.Key("refs").BeginObject();
+                }
+                json.Prop(property.propertyPath, guid);
+            }
+            if (any)
+                json.EndObject();
         }
 
 #if UNITY_PHYSICS_3D
