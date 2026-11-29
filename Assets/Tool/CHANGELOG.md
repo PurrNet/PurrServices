@@ -1,3 +1,10 @@
+## [1.3.2](https://github.com/PurrNet/PurrServices/compare/v1.3.1...v1.3.2) (2026-11-29)
+
+
+### Bug Fixes
+
+* sync with backend patches ([3d6a030](https://github.com/PurrNet/PurrServices/commit/3d6a03003b270b0ad827e1de482b78ceb774f3c5))
+
 ## [1.3.2-beta.1](https://github.com/PurrNet/PurrServices/compare/v1.3.1...v1.3.2-beta.1) (2026-11-29)
 
 
