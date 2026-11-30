@@ -1,5 +1,6 @@
 # PurrServices
 
+
 Unity client package for PurrNet's lobby and matchmaking backend services. Provides authentication, lobby management, real-time WebSocket connections, and chat functionality.
 
 ## Features
