@@ -207,6 +207,7 @@ namespace PurrNet.Services.Editor.Capture
                 json.EndArray();
                 if (describer.truncated)
                     json.Prop("truncated", true);
+                describer.WriteControllers(json);
                 json.EndObject();
             }
             finally
@@ -260,10 +261,18 @@ namespace PurrNet.Services.Editor.Capture
 
             var assemblies = new PartJson().BeginArray();
             var assemblyFacts = new PartJson().BeginObject();
+            var engineNames = new HashSet<string>(StringComparer.Ordinal);
             BuildAssemblies.Describe(summary.platform, assemblies, assemblyFacts,
-                (hash, data) => KeepRaw(folder, blobs, hash, "assembly", data));
+                (hash, data) => KeepRaw(folder, blobs, hash, "assembly", data), engineNames);
             assemblies.EndArray();
             assemblyFacts.EndObject();
+
+            var engine = new PartJson().BeginArray();
+            BuildAssemblies.DescribeEngine(engineNames, engine, (hash, data) => KeepRaw(folder, blobs, hash, "engine", data));
+            engine.EndArray();
+
+            var networkAssetControllers = new SortedDictionary<string, string>(StringComparer.Ordinal);
+            var networkAssets = NetworkAssetLists(networkAssetControllers);
 
             foreach (var blob in _describer.blobs)
                 KeepRaw(folder, blobs, blob.Key, blob.Value.kind, blob.Value.data);
@@ -281,7 +290,7 @@ namespace PurrNet.Services.Editor.Capture
             var named = NamedBuildTarget.FromBuildTargetGroup(group);
             string netcode = PurrNet.Utils.PurrMetadata.version;
             var manifest = new PartJson().BeginObject()
-                .Prop("format", "purrbuild").Prop("version", 4)
+                .Prop("format", "purrbuild").Prop("version", 6)
                 .Prop("build", build)
                 .Prop("project", PurrServicesProjectLink.buildProjectId)
                 .Prop("game", Application.productName).Prop("gameVersion", Application.version)
@@ -299,6 +308,9 @@ namespace PurrNet.Services.Editor.Capture
                 .Raw("addressableScenes", addressableScenes.ToString())
                 .Raw("assemblies", assemblies.ToString())
                 .Raw("assemblyFacts", assemblyFacts.ToString())
+                .Raw("engine", engine.ToString())
+                .Raw("networkAssets", networkAssets.ToString())
+                .Raw("animatorControllers", ControllersJson(networkAssetControllers))
                 .Raw("timing", new PartJson().BeginObject()
                     .Prop("scenesMs", (long)_sceneTime.Elapsed.TotalMilliseconds)
                     .Prop("stageMs", _stageMs)
@@ -320,6 +332,77 @@ namespace PurrNet.Services.Editor.Capture
             File.WriteAllText(Path.Combine(folder, RequestFile), request.ToString());
             // Must be written last: folders without it are treated as unfinished.
             File.WriteAllText(Path.Combine(folder, BaseFile), manifest.ToString());
+        }
+
+        static PartJson NetworkAssetLists(IDictionary<string, string> controllers)
+        {
+            var json = new PartJson().BeginArray();
+            foreach (var guid in AssetDatabase.FindAssets("t:NetworkAssets"))
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                var registry = AssetDatabase.LoadAssetAtPath<NetworkAssets>(path);
+                if (!registry)
+                    continue;
+                var types = new List<string>();
+                var typeIndex = new Dictionary<Type, int>();
+                var entries = new PartJson().BeginArray();
+                for (int id = 0; id < registry.count; id++)
+                {
+                    if (!registry.TryGetAsset(id, out var asset) || !asset)
+                        continue;
+                    var type = asset.GetType();
+                    if (!typeIndex.TryGetValue(type, out int t))
+                    {
+                        t = types.Count;
+                        typeIndex[type] = t;
+                        types.Add(type.FullName + ", " + type.Assembly.GetName().Name);
+                    }
+                    entries.BeginObject().Prop("id", id).Prop("t", t).Prop("n", asset.name);
+                    if (AssetDatabase.TryGetGUIDAndLocalFileIdentifier(asset, out string assetGuid, out long localId))
+                        entries.Prop("g", assetGuid).Prop("f", localId);
+                    NetworkController(entries, asset, controllers);
+                    entries.EndObject();
+                }
+                entries.EndArray();
+                var typeList = new PartJson().BeginArray();
+                foreach (var type in types)
+                    typeList.Value(type);
+                typeList.EndArray();
+                json.BeginObject().Prop("path", path).Prop("guid", guid).Prop("count", registry.count)
+                    .Raw("types", typeList.ToString()).Raw("entries", entries.ToString()).EndObject();
+            }
+            return json.EndArray();
+        }
+
+        // A controller NetworkAnimator can switch to at runtime (SetRuntimeAnimatorController sends its asset id):
+        // "c" names the AnimatorController it resolves to, described once in the manifest's "animatorControllers".
+        static void NetworkController(PartJson entry, UnityEngine.Object asset, IDictionary<string, string> controllers)
+        {
+#if PURRSERVICES_ANIMATION
+            if (!(asset is RuntimeAnimatorController runtime))
+                return;
+            try
+            {
+                var controller = RigDescriber.Resolve(runtime);
+                string key = RigDescriber.AssetKey(controller);
+                if (key == null)
+                    return;
+                entry.Prop("c", key);
+                if (!controllers.ContainsKey(key))
+                    controllers[key] = RigDescriber.Controller(controller);
+            }
+            catch (Exception)
+            {
+            }
+#endif
+        }
+
+        static string ControllersJson(IDictionary<string, string> controllers)
+        {
+            var json = new PartJson().BeginObject();
+            foreach (var pair in controllers)
+                json.Raw(pair.Key, pair.Value);
+            return json.EndObject().ToString();
         }
 
         static PartJson PrefabLists(StringBuilder queue)

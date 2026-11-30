@@ -3,6 +3,8 @@
     "rootNamespace": "",
     "references": [
         "PurrServices.Capture",
+        "PurrServices.Capture.Editor",
+        "PurrNet.Runtime",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],
@@ -25,6 +27,11 @@
             "name": "dev.purrnet.purrnet",
             "expression": "1.26.0-beta.48",
             "define": "PURRNET_RELAY_SIGN_IN"
+        },
+        {
+            "name": "com.unity.modules.animation",
+            "expression": "",
+            "define": "PURRSERVICES_ANIMATION"
         }
     ],
     "noEngineReferences": false

@@ -65,7 +65,8 @@ namespace PurrNet.Services.Editor.Capture
             public bool purrnet, kept;
         }
 
-        public static void Describe(BuildTarget target, PartJson list, PartJson manifest, Action<string, byte[]> keep)
+        public static void Describe(BuildTarget target, PartJson list, PartJson manifest, Action<string, byte[]> keep,
+            ISet<string> engineReferences = null)
         {
             var candidates = new List<Candidate>();
             string from = "none";
@@ -184,7 +185,9 @@ namespace PurrNet.Services.Editor.Capture
                     continue;
                 foreach (var reference in entry.references)
                 {
-                    if (!keptNames.Contains(reference) && !ProvidedByRuntime(reference) && !IsEngine(reference))
+                    if (IsEngine(reference))
+                        engineReferences?.Add(reference);
+                    else if (!keptNames.Contains(reference) && !ProvidedByRuntime(reference))
                         missing.Add(reference);
                 }
             }
@@ -226,6 +229,44 @@ namespace PurrNet.Services.Editor.Capture
             if (entry.name.StartsWith("PurrNet.", StringComparison.Ordinal) || entry.name == "PurrNet")
                 return 0;
             return entry.purrnet ? 1 : 2;
+        }
+
+        public static void DescribeEngine(IEnumerable<string> names, PartJson list, Action<string, byte[]> keep)
+        {
+            string folder = Path.Combine(EditorApplication.applicationContentsPath, "Managed", "UnityEngine");
+            var pending = new Queue<string>(names);
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var found = new SortedDictionary<string, Read>(StringComparer.Ordinal);
+            while (pending.Count > 0)
+            {
+                string name = pending.Dequeue();
+                if (!seen.Add(name) || !IsEngine(name) || name.StartsWith("UnityEditor", StringComparison.Ordinal))
+                    continue;
+                string path = Path.Combine(folder, name + ".dll");
+                if (!File.Exists(path))
+                    continue;
+                var entry = new Read { file = name + ".dll", source = "engine" };
+                try
+                {
+                    entry.data = File.ReadAllBytes(path);
+                    entry.size = entry.data.Length;
+                    entry.hash = SceneDescriber.Hash(entry.data);
+                    ReadMetadata(ref entry);
+                }
+                catch (Exception)
+                {
+                    continue;
+                }
+                foreach (var reference in entry.references)
+                    pending.Enqueue(reference);
+                keep(entry.hash, entry.data);
+                entry.data = null;
+                found[name] = entry;
+            }
+
+            foreach (var entry in found.Values)
+                list.BeginObject().Prop("name", entry.name ?? Path.GetFileNameWithoutExtension(entry.file))
+                    .Prop("file", entry.file).Prop("size", entry.size).Prop("hash", entry.hash).EndObject();
         }
 
         static void ReadMetadata(ref Read entry)

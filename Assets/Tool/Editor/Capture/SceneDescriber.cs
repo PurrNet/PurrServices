@@ -22,7 +22,7 @@ namespace PurrNet.Services.Editor.Capture
         public const int MaxNodes = 250000;
 
         // Part of every prefab fingerprint: bump when descriptions change so cached ones are made again.
-        public const int Version = 2;
+        public const int Version = 3;
 
         /// <summary>
         /// Networked components from PurrNet's side systems that are not a NetworkIdentity, such as PurrDiction's
@@ -106,8 +106,23 @@ namespace PurrNet.Services.Editor.Capture
         readonly List<NetworkIdentity> _identities = new List<NetworkIdentity>();
         readonly List<Component> _components = new List<Component>();
 
+        /// <summary>Animator controller descriptions met while describing, by "guid:localFileId".</summary>
+        public readonly SortedDictionary<string, string> controllers = new SortedDictionary<string, string>(StringComparer.Ordinal);
+
         public int nodes { get; private set; }
         public bool truncated { get; private set; }
+
+        /// <summary>Writes "animatorControllers" (when any were met) into the open object and forgets them.</summary>
+        public void WriteControllers(PartJson json)
+        {
+            if (controllers.Count == 0)
+                return;
+            json.Key("animatorControllers").BeginObject();
+            foreach (var pair in controllers)
+                json.Raw(pair.Key, pair.Value);
+            json.EndObject();
+            controllers.Clear();
+        }
 
         public bool identitiesOnly;
 
@@ -118,6 +133,7 @@ namespace PurrNet.Services.Editor.Capture
         {
             nodes = 0;
             truncated = false;
+            controllers.Clear();
         }
 
         // Also forgets seen meshes: their ids may be reused after an unload.
@@ -126,6 +142,7 @@ namespace PurrNet.Services.Editor.Capture
             _meshHashes.Clear();
             _identities.Clear();
             _components.Clear();
+            controllers.Clear();
         }
 
         public void Describe(PartJson json, GameObject root, IdentityOrder order, bool always)
@@ -379,7 +396,7 @@ namespace PurrNet.Services.Editor.Capture
             json.EndObject();
         }
 
-        static void Networked(PartJson json, Behaviour component, int index)
+        void Networked(PartJson json, Behaviour component, int index)
         {
             var type = component.GetType();
             json.Prop("type", type.FullName + ", " + type.Assembly.GetName().Name);
@@ -387,6 +404,7 @@ namespace PurrNet.Services.Editor.Capture
                 json.Prop("index", index);
             if (!component.enabled)
                 json.Prop("disabled", true);
+            Rig(json, component);
             // Only PurrNet components' values are sent; the game's own scripts stay private.
             if (!type.Assembly.GetName().Name.StartsWith("PurrNet", StringComparison.Ordinal))
                 return;
@@ -395,6 +413,28 @@ namespace PurrNet.Services.Editor.Capture
                 return;
             json.Raw("fields", fields);
             AssetRefs(json, component);
+        }
+
+        void Rig(PartJson json, Behaviour component)
+        {
+            try
+            {
+                switch (component)
+                {
+                    case NetworkBones bones:
+                        json.Raw("bones", RigDescriber.Bones(bones));
+                        break;
+#if PURRSERVICES_ANIMATION
+                    case NetworkAnimator animator:
+                        json.Raw("animator", RigDescriber.Animator(animator, controllers));
+                        break;
+#endif
+                }
+            }
+            catch (Exception)
+            {
+                json.Prop("rigFailed", true);
+            }
         }
 
         // Field JSON holds object references as editor instance ids, which mean nothing outside this editor, so

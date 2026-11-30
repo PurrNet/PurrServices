@@ -461,6 +461,7 @@ namespace PurrNet.Services.Editor.Capture
                     _describer.Describe(json, prefab, _describer.OrderOf(prefab), true);
                     if (_describer.truncated)
                         json.Prop("truncated", true);
+                    _describer.WriteControllers(json);
                     json.EndObject();
                     blob = _describer.Keep("prefab", Encoding.UTF8.GetBytes(json.ToString())) ?? "";
                     KeepDescribed(folder);
