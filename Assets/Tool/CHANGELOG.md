@@ -1,3 +1,10 @@
+## [1.3.4-beta.1](https://github.com/PurrNet/PurrServices/compare/v1.3.3...v1.3.4-beta.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* improve sync and remove obsolete code ([cfcc0b8](https://github.com/PurrNet/PurrServices/commit/cfcc0b8d0be91b9ced3f1af489bb03a4cbfe75bb))
+
 ## [1.3.3](https://github.com/PurrNet/PurrServices/compare/v1.3.2...v1.3.3) (2026-11-29)
 
 
