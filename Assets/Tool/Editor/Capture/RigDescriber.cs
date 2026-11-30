@@ -158,11 +158,18 @@ namespace PurrNet.Services.Editor.Capture
             {
                 // By reference only: loading the avatar would load the model file it lives in, meshes included.
                 var avatar = serialized.FindProperty("m_Avatar");
-#pragma warning disable CS0618 // the EntityId overload only exists in newer editors
+#if UNITY_6000_4_OR_NEWER
+                // 6000.4 added objectReferenceEntityIdValue; newer editors make the InstanceID API a compile error.
+                if (avatar != null && avatar.objectReferenceEntityIdValue != EntityId.None &&
+                    AssetDatabase.TryGetGUIDAndLocalFileIdentifier(avatar.objectReferenceEntityIdValue, out string g, out long f))
+                    json.Prop("avatar", g + ":" + f);
+#else
+#pragma warning disable CS0618 // obsolete in 6000.2-6000.3, which have no EntityId property yet
                 if (avatar != null && avatar.objectReferenceInstanceIDValue != 0 &&
                     AssetDatabase.TryGetGUIDAndLocalFileIdentifier(avatar.objectReferenceInstanceIDValue, out string g, out long f))
                     json.Prop("avatar", g + ":" + f);
 #pragma warning restore CS0618
+#endif
             }
 
             var runtime = animator.runtimeAnimatorController;
