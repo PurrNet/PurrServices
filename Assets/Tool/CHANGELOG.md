@@ -1,3 +1,10 @@
+## [1.3.5](https://github.com/PurrNet/PurrServices/compare/v1.3.4...v1.3.5) (2026-11-30)
+
+
+### Bug Fixes
+
+* bump PR version ([76d6c06](https://github.com/PurrNet/PurrServices/commit/76d6c0648beb6d447db306e713c1f9e412a7bbec))
+
 ## [1.3.5-beta.1](https://github.com/PurrNet/PurrServices/compare/v1.3.4...v1.3.5-beta.1) (2026-11-30)
 
 
