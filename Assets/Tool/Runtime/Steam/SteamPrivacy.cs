@@ -8,8 +8,7 @@ using UnityEngine;
 namespace PurrNet.Services
 {
     /// <summary>
-    /// Adds the country Steam places this machine's IP in to <see cref="DataRegion"/> and, while the recorder is part
-    /// of the build, the player's Steam name to its private names.
+    /// Adds the country Steam places this machine's IP in to <see cref="DataRegion"/>.
     /// </summary>
     static class SteamPrivacy
     {
@@ -17,9 +16,6 @@ namespace PurrNet.Services
         static void Register()
         {
             DataRegion.AddCountrySource(Steamworks.SteamUtils.GetIPCountry);
-#if PURRNET_RECORDING_ENABLED
-            PrivateNames.AddSource(Steamworks.SteamFriends.GetPersonaName);
-#endif
         }
     }
 }
