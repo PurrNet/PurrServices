@@ -87,6 +87,18 @@ namespace PurrNet.Services.Editor.Capture
             return index >= 0 ? index : scene.buildIndex;
         }
 
+        static string BuildOf(BuildReport report)
+        {
+            try
+            {
+                return report.summary.guid.ToString().ToLowerInvariant();
+            }
+            catch (Exception)
+            {
+                return "";
+            }
+        }
+
         public void OnPreprocessBuild(BuildReport report)
         {
             Reset();
@@ -94,12 +106,15 @@ namespace PurrNet.Services.Editor.Capture
             {
                 bool development = (report.summary.options & BuildOptions.Development) != 0;
                 bool linked = PurrServicesProjectLink.isBuildLinked || dryRun;
+                bool wanted = dryRun || BuildSyncWanted.Read(PurrServicesProjectLink.buildProjectId) != false;
+                if (linked && !development)
+                    BuildSyncWanted.Ask();
 #if UNITY_7000_0_OR_NEWER
                 // Development builds of a linked project still cache scene identities: Unity may not process those
                 // scenes again for the next release build.
-                BuildSceneCache.Begin(linked, !development);
+                BuildSceneCache.Begin(linked && wanted, !development);
 #endif
-                if (development || !linked)
+                if (development || !linked || !wanted)
                     return;
                 BuildAssemblies.Unstage();
                 _describer = new SceneDescriber();
@@ -107,16 +122,17 @@ namespace PurrNet.Services.Editor.Capture
                 _managers = new PartJson().BeginArray();
                 _sceneTime = new Stopwatch();
             }
-            catch (Exception)
+            catch (Exception e)
             {
                 Reset();
+                BuildSyncReport.Send("preprocess", BuildOf(report), e);
             }
         }
 
 #if !UNITY_7000_0_OR_NEWER
         public void OnProcessScene(Scene scene, BuildReport report)
         {
-            if (report == null || _describer == null)
+            if (report == null || _describer == null || _sceneTime == null)
                 return;
             bool later = _sceneTime.Elapsed.TotalSeconds >= SceneBudgetSeconds;
             _sceneTime.Start();
@@ -126,9 +142,10 @@ namespace PurrNet.Services.Editor.Capture
                 if (later)
                     _scenesLater.Append(BuildIndex(scene)).Append('\t').Append(scene.path).Append('\n');
             }
-            catch (Exception)
+            catch (Exception e)
             {
                 _scenesSkipped++;
+                BuildSyncReport.Send("scene", BuildOf(report), e);
             }
             finally
             {
@@ -146,34 +163,40 @@ namespace PurrNet.Services.Editor.Capture
             {
                 BuildAssemblies.Stage();
             }
-            catch (Exception)
+            catch (Exception e)
             {
+                BuildSyncReport.Send("stage", BuildOf(report), e);
             }
             _stageMs = watch.ElapsedMilliseconds;
         }
 
         public void OnPostprocessBuild(BuildReport report)
         {
-#if UNITY_7000_0_OR_NEWER
-            BuildSceneCache.End();
-            var buildScenes = BuildScenes();
-#endif
-            _buildScenes = null;
-            if (_describer == null)
-                return;
             try
             {
+                BuildSyncWanted.Collect(Application.isBatchMode);
+#if UNITY_7000_0_OR_NEWER
+                BuildSceneCache.End();
+                var buildScenes = BuildScenes();
+#endif
+                _buildScenes = null;
+                if (_describer == null)
+                    return;
+                if (!dryRun && BuildSyncWanted.Read(PurrServicesProjectLink.buildProjectId) == false)
+                    return;
 #if UNITY_7000_0_OR_NEWER
                 AddCachedScenes(buildScenes);
 #endif
                 Write(report);
                 BuildSyncWorker.Kick(Application.isBatchMode);
             }
-            catch (Exception)
+            catch (Exception e)
             {
+                BuildSyncReport.Send("write", BuildOf(report), e);
             }
             finally
             {
+                _buildScenes = null;
                 BuildAssemblies.Unstage();
                 Reset();
             }
@@ -567,24 +590,30 @@ namespace PurrNet.Services.Editor.Capture
             var found = new SortedSet<string>(StringComparer.Ordinal);
             try
             {
-                var holder = Type.GetType("UnityEditor.AddressableAssets.AddressableAssetSettingsDefaultObject, Unity.Addressables.Editor");
-                var settings = holder?.GetProperty("Settings", BindingFlags.Public | BindingFlags.Static)?.GetValue(null);
-                if (settings == null || !(settings.GetType().GetProperty("groups")?.GetValue(settings) is IEnumerable groups))
+                var type = Type.GetType("UnityEditor.AddressableAssets.Settings.AddressableAssetSettings, Unity.Addressables.Editor");
+                if (type == null)
                     return new List<string>();
-                foreach (var group in groups)
+                var groupsOf = type.GetProperty("groups", BindingFlags.Public | BindingFlags.Instance);
+                foreach (var settingsGuid in AssetDatabase.FindAssets("t:" + type.Name))
                 {
-                    if (group == null || !(group.GetType().GetProperty("entries")?.GetValue(group) is IEnumerable entries))
+                    var settings = AssetDatabase.LoadAssetAtPath(AssetDatabase.GUIDToAssetPath(settingsGuid), type);
+                    if (!settings || !(groupsOf?.GetValue(settings) is IEnumerable groups))
                         continue;
-                    foreach (var entry in entries)
+                    foreach (var group in groups)
                     {
-                        if (!(entry?.GetType().GetProperty("AssetPath")?.GetValue(entry) is string path) || string.IsNullOrEmpty(path))
+                        if (group == null || !(group.GetType().GetProperty("entries")?.GetValue(group) is IEnumerable entries))
                             continue;
-                        if (path.EndsWith(".unity", StringComparison.OrdinalIgnoreCase))
-                            found.Add(path);
-                        else if (AssetDatabase.IsValidFolder(path))
+                        foreach (var entry in entries)
                         {
-                            foreach (var guid in AssetDatabase.FindAssets("t:Scene", new[] { path }))
-                                found.Add(AssetDatabase.GUIDToAssetPath(guid));
+                            if (!(entry?.GetType().GetProperty("AssetPath")?.GetValue(entry) is string path) || string.IsNullOrEmpty(path))
+                                continue;
+                            if (path.EndsWith(".unity", StringComparison.OrdinalIgnoreCase))
+                                found.Add(path);
+                            else if (AssetDatabase.IsValidFolder(path))
+                            {
+                                foreach (var guid in AssetDatabase.FindAssets("t:Scene", new[] { path }))
+                                    found.Add(AssetDatabase.GUIDToAssetPath(guid));
+                            }
                         }
                     }
                 }
@@ -607,7 +636,15 @@ namespace PurrNet.Services.Editor.Capture
     /// <summary>Tells BuildSync the build's scene list: Unity only gives scenes in the build settings an index.</summary>
     internal sealed class BuildSceneList : BuildPlayerProcessor
     {
-        public override void PrepareForBuild(BuildPlayerContext buildPlayerContext) =>
-            BuildSync.SetBuildScenes(buildPlayerContext.BuildPlayerOptions.scenes);
+        public override void PrepareForBuild(BuildPlayerContext buildPlayerContext)
+        {
+            try
+            {
+                BuildSync.SetBuildScenes(buildPlayerContext.BuildPlayerOptions.scenes);
+            }
+            catch (Exception)
+            {
+            }
+        }
     }
 }
