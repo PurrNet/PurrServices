@@ -159,17 +159,17 @@ namespace PurrNet.Services.Editor.Capture
                 // By reference only: loading the avatar would load the model file it lives in, meshes included.
                 var avatar = serialized.FindProperty("m_Avatar");
 #if UNITY_6000_4_OR_NEWER
-                // 6000.4 added objectReferenceEntityIdValue; newer editors make the InstanceID API a compile error.
-                if (avatar != null && avatar.objectReferenceEntityIdValue != EntityId.None &&
-                    AssetDatabase.TryGetGUIDAndLocalFileIdentifier(avatar.objectReferenceEntityIdValue, out string g, out long f))
-                    json.Prop("avatar", g + ":" + f);
+                EntityId avatarId = avatar != null ? avatar.objectReferenceEntityIdValue : EntityId.None;
+                bool hasAvatar = avatarId != EntityId.None;
+#elif UNITY_6000_2_OR_NEWER
+                EntityId avatarId = avatar != null ? (EntityId)avatar.objectReferenceInstanceIDValue : EntityId.None;
+                bool hasAvatar = avatarId != EntityId.None;
 #else
-#pragma warning disable CS0618 // obsolete in 6000.2-6000.3, which have no EntityId property yet
-                if (avatar != null && avatar.objectReferenceInstanceIDValue != 0 &&
-                    AssetDatabase.TryGetGUIDAndLocalFileIdentifier(avatar.objectReferenceInstanceIDValue, out string g, out long f))
-                    json.Prop("avatar", g + ":" + f);
-#pragma warning restore CS0618
+                int avatarId = avatar != null ? avatar.objectReferenceInstanceIDValue : 0;
+                bool hasAvatar = avatarId != 0;
 #endif
+                if (hasAvatar && AssetDatabase.TryGetGUIDAndLocalFileIdentifier(avatarId, out string g, out long f))
+                    json.Prop("avatar", g + ":" + f);
             }
 
             var runtime = animator.runtimeAnimatorController;

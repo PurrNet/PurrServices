@@ -7,6 +7,7 @@
   },
   "description": "Unity client for PurrNet lobby and matchmaking services",
   "displayName": "PurrServices",
+  "unity": "2022.3",
   "documentationUrl": "https://purrnet.gitbook.io/",
   "hideInEditor": false,
   "keywords": [

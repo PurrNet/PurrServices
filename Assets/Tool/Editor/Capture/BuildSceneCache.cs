@@ -1,0 +1,277 @@
+#if UNITY_7000_0_OR_NEWER
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using UnityEditor;
+using UnityEditor.Build.Content;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+namespace PurrNet.Services.Editor.Capture
+{
+    internal static class BuildSceneCache
+    {
+        internal const int Format = 1;
+
+        const string Folder = "Library/PurrServices/SceneCache";
+        const string BlobFolder = Folder + "/blobs";
+        const string StateFile = Folder + "/building.txt";
+        const string SceneFile = "scene.json";
+        const string ManagersFile = "managers.txt";
+        const string BlobsFile = "blobs.tsv";
+        const string PartialFile = "partial";
+        const string IndexPrefix = "{\"index\":-1,";
+        const int KeepEntries = 512;
+
+        internal sealed class Entry
+        {
+            public string scene;
+            public bool partial;
+            public readonly List<string> managers = new List<string>();
+            public readonly List<(string hash, string kind, byte[] data)> blobs = new List<(string, string, byte[])>();
+        }
+
+        static bool _listening;
+        static bool _full;
+        static readonly Stopwatch _time = new Stopwatch();
+
+        internal static long describeMs => _time.ElapsedMilliseconds;
+
+        internal static void Begin(bool listen, bool full)
+        {
+            _listening = listen;
+            _full = full;
+            _time.Reset();
+            try
+            {
+                // Scene imports can run in an import worker process, which only sees this file.
+                Directory.CreateDirectory(Folder);
+                File.WriteAllText(StateFile, (listen ? "1" : "0") + "\t" + (full ? "1" : "0"));
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        internal static void End()
+        {
+            _listening = false;
+            try
+            {
+                File.Delete(StateFile);
+            }
+            catch (Exception)
+            {
+            }
+            try
+            {
+                Prune();
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        static bool Listening(out bool full)
+        {
+            full = _full;
+            if (_listening)
+                return true;
+            if (!AssetDatabase.IsAssetImportWorkerProcess())
+                return false;
+            try
+            {
+                var state = File.Exists(StateFile) ? File.ReadAllText(StateFile).Split('\t') : null;
+                if (state == null || state.Length < 2 || state[0] != "1")
+                    return false;
+                full = state[1] == "1";
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        internal static void Describe(Scene scene)
+        {
+            if (!Listening(out bool full) || string.IsNullOrEmpty(scene.path))
+                return;
+            _time.Start();
+            try
+            {
+                string folder = EntryFolder(Key(scene.path));
+                bool known = Directory.Exists(folder);
+                bool knownPartly = known && File.Exists(Path.Combine(folder, PartialFile));
+                bool fully = full && _time.Elapsed.TotalSeconds < BuildSync.SceneBudgetSeconds;
+                if (known && (!knownPartly || !fully))
+                    return;
+
+                var describer = new SceneDescriber();
+                var managers = new List<string>();
+                string json = BuildSync.DescribeScene(describer, scene, -1, !fully, managers);
+                Store(folder, json, managers, describer.blobs, !fully);
+            }
+            catch (Exception)
+            {
+            }
+            finally
+            {
+                _time.Stop();
+            }
+        }
+
+        internal static bool TryRead(string scenePath, int index, out Entry entry)
+        {
+            entry = null;
+            string folder = EntryFolder(Key(scenePath));
+            string sceneFile = Path.Combine(folder, SceneFile);
+            if (!File.Exists(sceneFile))
+                return false;
+
+            string json = File.ReadAllText(sceneFile);
+            if (!json.StartsWith(IndexPrefix, StringComparison.Ordinal))
+                return false;
+            var read = new Entry
+            {
+                scene = "{\"index\":" + index.ToString(CultureInfo.InvariantCulture) + "," + json.Substring(IndexPrefix.Length),
+                partial = File.Exists(Path.Combine(folder, PartialFile)),
+            };
+
+            foreach (var line in ReadLines(Path.Combine(folder, ManagersFile)))
+                read.managers.Add(line);
+            foreach (var line in ReadLines(Path.Combine(folder, BlobsFile)))
+            {
+                var parts = line.Split('\t');
+                string blob = parts.Length == 2 ? Path.Combine(BlobFolder, parts[0]) : null;
+                if (blob == null || !File.Exists(blob))
+                    return false;
+                read.blobs.Add((parts[0], parts[1], File.ReadAllBytes(blob)));
+            }
+
+            try
+            {
+                Directory.SetLastWriteTimeUtc(folder, DateTime.UtcNow);
+            }
+            catch (Exception)
+            {
+                // ignored
+            }
+            entry = read;
+            return true;
+        }
+
+        internal static string Key(string scenePath)
+        {
+            var dependencies = AssetDatabase.GetDependencies(scenePath, true);
+            Array.Sort(dependencies, StringComparer.Ordinal);
+            var hash = new Hash128();
+            hash.Append(SceneDescriber.Version);
+            hash.Append(Format);
+            foreach (var dependency in dependencies)
+            {
+                hash.Append(dependency);
+                hash.Append(AssetDatabase.GetAssetDependencyHash(dependency).ToString());
+            }
+            return hash.ToString();
+        }
+
+        static string EntryFolder(string key) => Path.Combine(Folder, key);
+
+        static IEnumerable<string> ReadLines(string path)
+        {
+            if (!File.Exists(path))
+                yield break;
+            foreach (var line in File.ReadAllLines(path))
+            {
+                if (line.Length > 0)
+                    yield return line;
+            }
+        }
+
+        static void Store(string folder, string scene, List<string> managers,
+            Dictionary<string, (string kind, byte[] data)> blobs, bool partial)
+        {
+            string unique = "." + Process.GetCurrentProcess().Id + ".tmp";
+            Directory.CreateDirectory(BlobFolder);
+            var list = new StringBuilder();
+            foreach (var blob in blobs)
+            {
+                string file = Path.Combine(BlobFolder, blob.Key);
+                if (!File.Exists(file))
+                {
+                    File.WriteAllBytes(file + unique, blob.Value.data);
+                    try
+                    {
+                        File.Move(file + unique, file);
+                    }
+                    catch (IOException)
+                    {
+                        File.Delete(file + unique);
+                    }
+                }
+                list.Append(blob.Key).Append('\t').Append(blob.Value.kind).Append('\n');
+            }
+
+            string temp = folder + unique;
+            if (Directory.Exists(temp))
+                Directory.Delete(temp, true);
+            Directory.CreateDirectory(temp);
+            File.WriteAllText(Path.Combine(temp, SceneFile), scene);
+            File.WriteAllText(Path.Combine(temp, ManagersFile), string.Join("\n", managers));
+            File.WriteAllText(Path.Combine(temp, BlobsFile), list.ToString());
+            if (partial)
+                File.WriteAllText(Path.Combine(temp, PartialFile), "");
+            if (Directory.Exists(folder))
+                Directory.Delete(folder, true);
+            Directory.Move(temp, folder);
+        }
+
+        static void Prune()
+        {
+            if (!Directory.Exists(Folder))
+                return;
+            var entries = new List<DirectoryInfo>();
+            foreach (var folder in new DirectoryInfo(Folder).GetDirectories())
+            {
+                if (folder.Name != "blobs" && !folder.Name.EndsWith(".tmp", StringComparison.Ordinal))
+                    entries.Add(folder);
+            }
+            if (entries.Count <= KeepEntries)
+                return;
+
+            entries.Sort((a, b) => b.LastWriteTimeUtc.CompareTo(a.LastWriteTimeUtc));
+            for (int i = KeepEntries; i < entries.Count; i++)
+                entries[i].Delete(true);
+
+            var used = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < KeepEntries; i++)
+            {
+                foreach (var line in ReadLines(Path.Combine(entries[i].FullName, BlobsFile)))
+                    used.Add(line.Split('\t')[0]);
+            }
+            if (!Directory.Exists(BlobFolder))
+                return;
+            foreach (var blob in Directory.GetFiles(BlobFolder))
+            {
+                if (!used.Contains(Path.GetFileName(blob)))
+                    File.Delete(blob);
+            }
+        }
+    }
+
+    internal sealed class BuildScenePostprocessor : AssetPostprocessor
+    {
+        public override uint GetVersion() => (uint)(SceneDescriber.Version * 1000 + BuildSceneCache.Format);
+
+        void OnProcessScene(Scene scene, SceneImportContext sceneContext)
+        {
+            if (sceneContext.loadingReason == ProcessSceneMode.PlayerBuild)
+                BuildSceneCache.Describe(scene);
+        }
+    }
+}
+#endif

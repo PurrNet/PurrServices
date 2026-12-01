@@ -6,7 +6,13 @@ on:
 env:
   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 jobs:
+  # Nothing is published unless the package compiles and its tests pass on every supported Unity line.
+  compat:
+    uses: ./.github/workflows/compat.yml
+    secrets: inherit
+
   build:
+    needs: compat
     runs-on: ubuntu-latest
     strategy:
       matrix:

@@ -529,7 +529,7 @@ namespace PurrNet.Services.Editor.Capture
                     scene = EditorSceneManager.OpenScene(entry.path, OpenSceneMode.Additive);
                     opened = true;
                 }
-                string json = BuildSync.DescribeScene(_describer, scene, false, null);
+                string json = BuildSync.DescribeScene(_describer, scene, entry.index, false, null);
                 blob = _describer.Keep("scene", Encoding.UTF8.GetBytes(json)) ?? "";
                 KeepDescribed(folder);
             }
