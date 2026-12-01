@@ -1,12 +1,13 @@
 {
   "name": "dev.purrnet.services",
-  "version": "1.3.5",
+  "version": "1.3.6-beta.1",
   "author": {
     "name": "PurrNet Team",
     "url": "https://purrnet.dev/"
   },
   "description": "Unity client for PurrNet lobby and matchmaking services",
   "displayName": "PurrServices",
+  "unity": "2022.3",
   "documentationUrl": "https://purrnet.gitbook.io/",
   "hideInEditor": false,
   "keywords": [

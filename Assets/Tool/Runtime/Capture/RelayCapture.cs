@@ -250,12 +250,16 @@ namespace PurrNet.Services.Capture
             if (on)
             {
                 RenderPipelineManager.beginCameraRendering += OnBeginCameraRendering;
+#if !UNITY_7000_0_OR_NEWER
                 Camera.onPreCull += OnPreCullCamera;
+#endif
             }
             else
             {
                 RenderPipelineManager.beginCameraRendering -= OnBeginCameraRendering;
+#if !UNITY_7000_0_OR_NEWER
                 Camera.onPreCull -= OnPreCullCamera;
+#endif
             }
         }
 
@@ -312,7 +316,9 @@ namespace PurrNet.Services.Capture
 
         void OnBeginCameraRendering(ScriptableRenderContext context, Camera cam) => OnRender(cam);
 
+#if !UNITY_7000_0_OR_NEWER
         void OnPreCullCamera(Camera cam) => OnRender(cam);
+#endif
 
         void OnRender(Camera cam)
         {

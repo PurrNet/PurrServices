@@ -17,8 +17,11 @@ using UnityEngine.SceneManagement;
 namespace PurrNet.Services.Editor.Capture
 {
     /// <summary>Uploads metadata for relay capture. Set <c>PURRSERVICES_BUILD_SYNC=dry-run</c> to only write it locally.</summary>
-    internal sealed class BuildSync : IPreprocessBuildWithReport, IProcessSceneWithReport, IPostBuildPlayerScriptDLLs,
-        IPostprocessBuildWithReport
+    internal sealed class BuildSync : IPreprocessBuildWithReport,
+#if !UNITY_7000_0_OR_NEWER
+        IProcessSceneWithReport,
+#endif
+        IPostBuildPlayerScriptDLLs, IPostprocessBuildWithReport
     {
         public const string Folder = "Library/PurrServices/Sync";
         public const string BaseFile = "base.json";
@@ -29,7 +32,7 @@ namespace PurrNet.Services.Editor.Capture
         public const string ScenesLaterFile = "scenes-later.tsv";
         public const string DryRunFolder = "Library/PurrServices/SyncDryRun";
 
-        const double SceneBudgetSeconds = 2;
+        internal const double SceneBudgetSeconds = 2;
 
         internal static bool dryRun =>
             string.Equals(Environment.GetEnvironmentVariable("PURRSERVICES_BUILD_SYNC"), "dry-run", StringComparison.OrdinalIgnoreCase);
@@ -42,6 +45,7 @@ namespace PurrNet.Services.Editor.Capture
         static long _stageMs = -1;
         static readonly StringBuilder _scenesLater = new StringBuilder();
         static readonly List<NetworkIdentity> _identities = new List<NetworkIdentity>();
+        static string[] _buildScenes;
 
         public int callbackOrder => 32000;
 
@@ -56,14 +60,46 @@ namespace PurrNet.Services.Editor.Capture
             _scenesLater.Clear();
         }
 
+        /// <summary>The scenes of the build about to start, in build order (see BuildSceneList).</summary>
+        internal static void SetBuildScenes(string[] scenes) => _buildScenes = scenes;
+
+        static List<string> BuildScenes()
+        {
+            var scenes = new List<string>();
+            if (_buildScenes != null)
+            {
+                scenes.AddRange(_buildScenes);
+                return scenes;
+            }
+            foreach (var scene in EditorBuildSettings.scenes)
+            {
+                if (scene.enabled)
+                    scenes.Add(scene.path);
+            }
+            return scenes;
+        }
+
+        // A scene's buildIndex is only right while processing when the scene is in the build settings: builds that
+        // pass their own scene list get -1, and so does every scene on Unity 7.
+        static int BuildIndex(Scene scene)
+        {
+            int index = _buildScenes == null ? -1 : Array.IndexOf(_buildScenes, scene.path);
+            return index >= 0 ? index : scene.buildIndex;
+        }
+
         public void OnPreprocessBuild(BuildReport report)
         {
             Reset();
             try
             {
-                if ((report.summary.options & BuildOptions.Development) != 0)
-                    return;
-                if (!PurrServicesProjectLink.isBuildLinked && !dryRun)
+                bool development = (report.summary.options & BuildOptions.Development) != 0;
+                bool linked = PurrServicesProjectLink.isBuildLinked || dryRun;
+#if UNITY_7000_0_OR_NEWER
+                // Development builds of a linked project still cache scene identities: Unity may not process those
+                // scenes again for the next release build.
+                BuildSceneCache.Begin(linked, !development);
+#endif
+                if (development || !linked)
                     return;
                 BuildAssemblies.Unstage();
                 _describer = new SceneDescriber();
@@ -77,6 +113,7 @@ namespace PurrNet.Services.Editor.Capture
             }
         }
 
+#if !UNITY_7000_0_OR_NEWER
         public void OnProcessScene(Scene scene, BuildReport report)
         {
             if (report == null || _describer == null)
@@ -87,7 +124,7 @@ namespace PurrNet.Services.Editor.Capture
             {
                 AddScene(scene, later);
                 if (later)
-                    _scenesLater.Append(scene.buildIndex).Append('\t').Append(scene.path).Append('\n');
+                    _scenesLater.Append(BuildIndex(scene)).Append('\t').Append(scene.path).Append('\n');
             }
             catch (Exception)
             {
@@ -98,6 +135,7 @@ namespace PurrNet.Services.Editor.Capture
                 _sceneTime.Stop();
             }
         }
+#endif
 
         public void OnPostBuildPlayerScriptDLLs(BuildReport report)
         {
@@ -116,10 +154,18 @@ namespace PurrNet.Services.Editor.Capture
 
         public void OnPostprocessBuild(BuildReport report)
         {
+#if UNITY_7000_0_OR_NEWER
+            BuildSceneCache.End();
+            var buildScenes = BuildScenes();
+#endif
+            _buildScenes = null;
             if (_describer == null)
                 return;
             try
             {
+#if UNITY_7000_0_OR_NEWER
+                AddCachedScenes(buildScenes);
+#endif
                 Write(report);
                 BuildSyncWorker.Kick(Application.isBatchMode);
             }
@@ -135,10 +181,48 @@ namespace PurrNet.Services.Editor.Capture
 
         static void AddScene(Scene scene, bool identitiesOnly)
         {
-            _scenes.RawValue(DescribeScene(_describer, scene, identitiesOnly, _managers));
+            var managers = new List<string>();
+            _scenes.RawValue(DescribeScene(_describer, scene, BuildIndex(scene), identitiesOnly, managers));
+            foreach (var manager in managers)
+                _managers.RawValue(manager);
         }
 
-        internal static string DescribeScene(SceneDescriber describer, Scene scene, bool identitiesOnly, PartJson managers)
+#if UNITY_7000_0_OR_NEWER
+        /// <summary>Adds the build's scenes, in build order, from what was described while Unity 7 processed them.</summary>
+        static void AddCachedScenes(IReadOnlyList<string> paths)
+        {
+            for (int index = 0; index < paths.Count; index++)
+            {
+                string path = paths[index];
+                try
+                {
+                    if (!BuildSceneCache.TryRead(path, index, out var entry))
+                    {
+                        // Unity did not process it while PurrServices was listening: describe it in the background.
+                        _scenesLater.Append(index).Append('\t').Append(path).Append('\n');
+                        _scenesSkipped++;
+                        continue;
+                    }
+                    _scenes.RawValue(entry.scene);
+                    foreach (var manager in entry.managers)
+                        _managers.RawValue(manager);
+                    foreach (var blob in entry.blobs)
+                        _describer.blobs[blob.hash] = (blob.kind, blob.data);
+                    if (entry.partial)
+                        _scenesLater.Append(index).Append('\t').Append(path).Append('\n');
+                }
+                catch (Exception)
+                {
+                    _scenesSkipped++;
+                }
+            }
+        }
+#endif
+
+        /// <param name="index">The scene's build index (see BuildIndex).</param>
+        /// <param name="managers">Receives a description of each NetworkManager in the scene; may be null.</param>
+        internal static string DescribeScene(SceneDescriber describer, Scene scene, int index, bool identitiesOnly,
+            List<string> managers)
         {
             var roots = scene.GetRootGameObjects();
 
@@ -198,7 +282,7 @@ namespace PurrNet.Services.Editor.Capture
             describer.skipEditorOnly = true;
             try
             {
-                json.BeginObject().Prop("index", scene.buildIndex).Prop("path", scene.path).Prop("name", scene.name);
+                json.BeginObject().Prop("index", index).Prop("path", scene.path).Prop("name", scene.name);
                 if (identitiesOnly)
                     json.Prop("collidersLater", true);
                 json.Key("roots").BeginArray();
@@ -216,11 +300,7 @@ namespace PurrNet.Services.Editor.Capture
                 describer.skipEditorOnly = false;
             }
 
-            if (managers != null)
-            {
-                foreach (var manager in found)
-                    managers.RawValue(manager);
-            }
+            managers?.AddRange(found);
             return json.ToString();
         }
 
@@ -312,7 +392,11 @@ namespace PurrNet.Services.Editor.Capture
                 .Raw("networkAssets", networkAssets.ToString())
                 .Raw("animatorControllers", ControllersJson(networkAssetControllers))
                 .Raw("timing", new PartJson().BeginObject()
+#if UNITY_7000_0_OR_NEWER
+                    .Prop("scenesMs", BuildSceneCache.describeMs)
+#else
                     .Prop("scenesMs", (long)_sceneTime.Elapsed.TotalMilliseconds)
+#endif
                     .Prop("stageMs", _stageMs)
                     .Prop("writeMs", watch.ElapsedMilliseconds)
                     .EndObject().ToString())
@@ -518,5 +602,12 @@ namespace PurrNet.Services.Editor.Capture
             File.WriteAllBytes(Path.Combine(folder, RawFolder, hash), data);
             blobs.Append(hash).Append('\t').Append(kind).Append('\t').Append(data.Length).Append('\n');
         }
+    }
+
+    /// <summary>Tells BuildSync the build's scene list: Unity only gives scenes in the build settings an index.</summary>
+    internal sealed class BuildSceneList : BuildPlayerProcessor
+    {
+        public override void PrepareForBuild(BuildPlayerContext buildPlayerContext) =>
+            BuildSync.SetBuildScenes(buildPlayerContext.BuildPlayerOptions.scenes);
     }
 }
