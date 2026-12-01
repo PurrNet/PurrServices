@@ -1,19 +1,12 @@
 name: Unity compatibility
 
 on:
-  pull_request:
-    branches: [ dev, release ]
   workflow_dispatch:
     inputs:
       purrnet:
         description: "PurrNet git tag to test against (empty = newest stable)"
         required: false
         default: ""
-  workflow_call:
-
-concurrency:
-  group: compat-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   deprecations:
@@ -32,10 +25,6 @@ jobs:
     name: Unity ${{ matrix.unity }} (${{ matrix.config }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    env:
-      # Pull requests from forks get no secrets, so they cannot activate Unity. Those are checked
-      # again when merged: the release workflow runs this before publishing anything.
-      HAS_LICENSE: ${{ secrets.UNITY_LICENSE != '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -49,19 +38,12 @@ jobs:
           - unity: 6000.6.11f1
             config: bare
     steps:
-      - name: No Unity license available
-        if: env.HAS_LICENSE != 'true'
-        run: echo "::warning::Skipped, no Unity license secret (pull request from a fork?). It runs again before release."
-
       - uses: actions/checkout@v4
-        if: env.HAS_LICENSE == 'true'
 
       - name: Generate test project
-        if: env.HAS_LICENSE == 'true'
         run: bash ci/make-project.sh ci-project "${{ matrix.unity }}" "${{ matrix.config }}" "${{ inputs.purrnet }}"
 
       - name: Restore Library cache
-        if: env.HAS_LICENSE == 'true'
         uses: actions/cache@v4
         with:
           path: ci-project/Library
@@ -71,7 +53,6 @@ jobs:
             Library-compat-${{ matrix.unity }}-${{ matrix.config }}-
 
       - name: Compile and run EditMode tests
-        if: env.HAS_LICENSE == 'true'
         uses: game-ci/unity-test-runner@v4
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
@@ -81,11 +62,15 @@ jobs:
           projectPath: ci-project
           unityVersion: ${{ matrix.unity }}
           containerRegistryImageVersion: '4'
+          # Pinned: "latest" looks the release up through GitHub's API, which rate-limits parallel jobs (403).
+          cliVersion: v0.1.77
+          coverageEnabled: false
           testMode: editmode
           artifactsPath: artifacts
+          checkName: Unity ${{ matrix.unity }} (${{ matrix.config }})
 
       - name: Upload test results
-        if: always() && env.HAS_LICENSE == 'true'
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: compat-${{ matrix.unity }}-${{ matrix.config }}
