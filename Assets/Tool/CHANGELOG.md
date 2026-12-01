@@ -1,3 +1,10 @@
+## [1.3.7-beta.1](https://github.com/PurrNet/PurrServices/compare/v1.3.6...v1.3.7-beta.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* Relay cap no noise in console + mem repair ([01d53a2](https://github.com/PurrNet/PurrServices/commit/01d53a200ee041b89f47a3c3b5cbd80f042e509e))
+
 ## [1.3.6](https://github.com/PurrNet/PurrServices/compare/v1.3.5...v1.3.6) (2026-12-01)
 
 
