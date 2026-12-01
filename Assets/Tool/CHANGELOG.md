@@ -1,3 +1,10 @@
+## [1.3.6](https://github.com/PurrNet/PurrServices/compare/v1.3.5...v1.3.6) (2026-12-01)
+
+
+### Bug Fixes
+
+* add workflows to ensure editor compatibility ([86437fb](https://github.com/PurrNet/PurrServices/commit/86437fb4fb3f14cca2df968ab70c032a3170ad85))
+
 ## [1.3.6-beta.1](https://github.com/PurrNet/PurrServices/compare/v1.3.5...v1.3.6-beta.1) (2026-12-01)
 
 
