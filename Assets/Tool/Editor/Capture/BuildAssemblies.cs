@@ -185,7 +185,7 @@ namespace PurrNet.Services.Editor.Capture
                     continue;
                 foreach (var reference in entry.references)
                 {
-                    if (IsEngine(reference))
+                    if (IsEngine(reference) || (!keptNames.Contains(reference) && ShipsWithEngine(reference)))
                         engineReferences?.Add(reference);
                     else if (!keptNames.Contains(reference) && !ProvidedByRuntime(reference))
                         missing.Add(reference);
@@ -233,14 +233,14 @@ namespace PurrNet.Services.Editor.Capture
 
         public static void DescribeEngine(IEnumerable<string> names, PartJson list, Action<string, byte[]> keep)
         {
-            string folder = Path.Combine(EditorApplication.applicationContentsPath, "Managed", "UnityEngine");
+            string folder = engineFolder;
             var pending = new Queue<string>(names);
             var seen = new HashSet<string>(StringComparer.Ordinal);
             var found = new SortedDictionary<string, Read>(StringComparer.Ordinal);
             while (pending.Count > 0)
             {
                 string name = pending.Dequeue();
-                if (!seen.Add(name) || !IsEngine(name) || name.StartsWith("UnityEditor", StringComparison.Ordinal))
+                if (!seen.Add(name) || !(IsEngine(name) || ShipsWithEngine(name)) || name.StartsWith("UnityEditor", StringComparison.Ordinal))
                     continue;
                 string path = Path.Combine(folder, name + ".dll");
                 if (!File.Exists(path))
@@ -359,5 +359,21 @@ namespace PurrNet.Services.Editor.Capture
         public static bool IsEngine(string name) =>
             name == "UnityEngine" || name.StartsWith("UnityEditor", StringComparison.Ordinal) ||
             (name.StartsWith("UnityEngine.", StringComparison.Ordinal) && name.EndsWith("Module", StringComparison.Ordinal));
+
+        static string engineFolder => Path.Combine(EditorApplication.applicationContentsPath, "Managed", "UnityEngine");
+
+        public static bool ShipsWithEngine(string name)
+        {
+            if (!name.StartsWith("Unity.", StringComparison.Ordinal) || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                return false;
+            try
+            {
+                return File.Exists(Path.Combine(engineFolder, name + ".dll"));
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
     }
 }

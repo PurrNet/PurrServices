@@ -4,14 +4,11 @@
 #define PURRCAP_LEGACY_INPUT
 #endif
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 #if PURRCAP_INPUT_SYSTEM
-using System.Collections.Generic;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
-#endif
-#if PURRNET_UITK && !PURRCAP_INPUT_SYSTEM
-using System.Collections.Generic;
 #endif
 #if PURRNET_UGUI
 using UnityEngine.EventSystems;
@@ -91,6 +88,7 @@ namespace PurrNet.Services.Capture
                 InputSystem.onActionChange -= OnActionChange;
                 _listening = false;
             }
+            WatchComposition(null);
 #endif
             Clear();
         }
@@ -183,6 +181,7 @@ namespace PurrNet.Services.Capture
             _flags |= FromInputSystem;
 
             var keyboard = Keyboard.current;
+            WatchComposition(keyboard);
             if (keyboard != null)
             {
                 _flags |= HasKeyboard;
@@ -528,23 +527,115 @@ namespace PurrNet.Services.Capture
         readonly List<UIDocument> _documents = new List<UIDocument>();
         float _documentsAt = float.NegativeInfinity;
 #endif
+#if PURRNET_UGUI
+        readonly List<EventSystem> _eventSystems = new List<EventSystem>();
+        readonly List<Component> _components = new List<Component>();
+        float _eventSystemsAt = float.NegativeInfinity;
+        GameObject _selected;
+        bool _selectedIsText;
+#endif
+        bool _keysWereActive;
+
+#if PURRCAP_INPUT_SYSTEM
+        Keyboard _composingOn;
+        bool _composing;
+
+        void WatchComposition(Keyboard keyboard)
+        {
+            if (keyboard == _composingOn)
+                return;
+            if (_composingOn != null)
+                _composingOn.onIMECompositionChange -= OnComposition;
+            _composingOn = keyboard;
+            _composing = false;
+            if (keyboard != null)
+                keyboard.onIMECompositionChange += OnComposition;
+        }
+
+        void OnComposition(IMECompositionString text) => _composing = text.Count > 0;
+#endif
+
+        bool Composing()
+        {
+#if PURRCAP_INPUT_SYSTEM
+            return _composing;
+#elif PURRCAP_LEGACY_INPUT
+            return !string.IsNullOrEmpty(Input.compositionString);
+#else
+            return false;
+#endif
+        }
+
+        static bool LooksLikeText(Type type)
+        {
+            for (int depth = 0; type != null && depth < 6; type = type.BaseType, depth++)
+            {
+                string name = type.Name;
+                if (name.IndexOf("InputField", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    name.IndexOf("TextField", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    name.IndexOf("TextInput", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    name.IndexOf("TextArea", StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+            }
+            return false;
+        }
+
+#if PURRNET_UGUI
+        bool IsTextField(GameObject selected)
+        {
+            if (selected.TryGetComponent<UnityEngine.UI.InputField>(out var field))
+                return field.isFocused;
+#if PURRNET_TMP
+            if (selected.TryGetComponent<TMPro.TMP_InputField>(out var tmp))
+                return tmp.isFocused;
+#endif
+            if (selected != _selected)
+            {
+                _selected = selected;
+                _selectedIsText = false;
+                selected.GetComponents(_components);
+                for (int i = 0; i < _components.Count; i++)
+                {
+                    if (_components[i] && LooksLikeText(_components[i].GetType()))
+                    {
+                        _selectedIsText = true;
+                        break;
+                    }
+                }
+                _components.Clear();
+            }
+            return _selectedIsText;
+        }
+
+        bool TypingIn(EventSystem events)
+        {
+            if (!events || !events.isActiveAndEnabled)
+                return false;
+            var selected = events.currentSelectedGameObject;
+            return selected && IsTextField(selected);
+        }
+#endif
 
         bool IsTyping(bool keysActive)
         {
+            bool started = keysActive && !_keysWereActive;
+            _keysWereActive = keysActive;
+
+            if (Composing())
+                return true;
 #if PURRNET_UGUI
-            var events = EventSystem.current;
-            if (events)
+            if (TypingIn(EventSystem.current))
+                return true;
+            if (keysActive && (started || Time.unscaledTime - _eventSystemsAt > 1f))
             {
-                var selected = events.currentSelectedGameObject;
-                if (selected)
-                {
-                    if (selected.TryGetComponent<UnityEngine.UI.InputField>(out var field) && field.isFocused)
-                        return true;
-#if PURRNET_TMP
-                    if (selected.TryGetComponent<TMPro.TMP_InputField>(out var tmp) && tmp.isFocused)
-                        return true;
-#endif
-                }
+                _eventSystemsAt = Time.unscaledTime;
+                _eventSystems.Clear();
+                _eventSystems.AddRange(Resources.FindObjectsOfTypeAll<EventSystem>());
+            }
+            for (int i = 0; i < _eventSystems.Count; i++)
+            {
+                if (TypingIn(_eventSystems[i]))
+                    return true;
             }
 #endif
 #if PURRNET_IMGUI
@@ -554,7 +645,7 @@ namespace PurrNet.Services.Capture
             if (TouchScreenKeyboard.visible)
                 return true;
 #if PURRNET_UITK
-            if (keysActive && Time.unscaledTime - _documentsAt > 1f)
+            if (keysActive && (started || Time.unscaledTime - _documentsAt > 1f))
             {
                 _documentsAt = Time.unscaledTime;
                 _documents.Clear();
@@ -566,6 +657,8 @@ namespace PurrNet.Services.Capture
                 if (!document || !document.isActiveAndEnabled)
                     continue;
                 var focused = document.rootVisualElement?.panel?.focusController?.focusedElement as VisualElement;
+                if (focused != null && LooksLikeText(focused.GetType()))
+                    return true;
                 for (; focused != null; focused = focused.hierarchy.parent)
                 {
                     if (focused is TextInputBaseField<string> || focused is TextInputBaseField<int> ||

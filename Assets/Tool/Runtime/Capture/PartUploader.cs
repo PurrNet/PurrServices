@@ -59,7 +59,8 @@ namespace PurrNet.Services.Capture
 
             _busy = true;
             _abort = false;
-            runner.StartCoroutine(Send(next, serverUrl.TrimEnd('/') + Route, projectKey));
+            runner.StartCoroutine(CaptureQuiet.Run(Send(next, serverUrl.TrimEnd('/') + Route, projectKey),
+                e => CaptureReport.Send(runner, "upload", e)));
         }
 
         string Housekeep(bool wanted)

@@ -80,7 +80,12 @@ namespace PurrNet.Services.Capture
             if (!playing || !_due || _asking || Time.unscaledTime < _askAt || string.IsNullOrEmpty(serverUrl) || string.IsNullOrEmpty(projectKey))
                 return;
             _asking = true;
-            runner.StartCoroutine(Ask(serverUrl.TrimEnd('/') + Path, projectKey));
+            runner.StartCoroutine(CaptureQuiet.Run(Ask(serverUrl.TrimEnd('/') + Path, projectKey), e =>
+            {
+                _askAt = Time.unscaledTime + RetrySeconds;
+                _asking = false;
+                CaptureReport.Send(runner, "permission", e);
+            }));
         }
 
         [Serializable]
