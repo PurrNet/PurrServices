@@ -35,7 +35,6 @@ namespace PurrNet.Services.Editor.Capture
         const int BatchTimeoutMs = 60000;
         const int BatchReportMs = 3000;
         const double BatchDescribeSeconds = 20;
-        const double PaceBytesPerSecond = 256 * 1024;
         const int UnloadEvery = 64;
         const long UnloadAfterBytes = 256L * 1024 * 1024;
         const int DescribeChunk = 150;
@@ -57,6 +56,7 @@ namespace PurrNet.Services.Editor.Capture
 
         static IEnumerator _running;
         static SyncRequest _request;
+        static readonly List<SyncRequest> _uploads = new List<SyncRequest>();
         static int _progress = -1;
         static Outcome _outcome;
         static string _build;
@@ -172,6 +172,7 @@ namespace PurrNet.Services.Editor.Capture
                 _running = null;
                 _request?.Abort();
                 _request = null;
+                AbortUploads();
                 if (_progress >= 0)
                 {
                     int progress = _progress;
@@ -994,31 +995,50 @@ namespace PurrNet.Services.Editor.Capture
 
             if (!ticket.skip)
             {
-                int total = (ticket.blobs?.Length ?? 0) + 1, sent = 0;
+                var wanted = new List<Blob>();
                 if (ticket.blobs != null)
                 {
                     foreach (var blob in ticket.blobs)
                     {
-                        string path = Path.Combine(packed, blob.hash + ".gz");
-                        if (!IsHash(blob.hash) || !File.Exists(path))
-                            continue;
-                        Report(sent++, total, "collision shapes and network schema");
-                        var put = Put(blob.url, path);
-                        while (put.MoveNext())
-                            yield return null;
-                        long stored = _request.code;
-                        string refusal = _request.text;
-                        Done();
-                        if (stored < 200 || stored >= 300)
-                        {
-                            if (stored >= 400 && stored < 500)
-                                BuildSyncReport.Send("upload", build, "blob " + stored + " " + Cut(refusal));
-                            yield break;
-                        }
-                        var pause = Pace(new FileInfo(path).Length);
-                        while (pause.MoveNext())
-                            yield return null;
+                        if (IsHash(blob.hash) && File.Exists(Path.Combine(packed, blob.hash + ".gz")))
+                            wanted.Add(blob);
                     }
+                }
+
+                int total = wanted.Count + 1, next = 0, sent = 0;
+                long refused = 0;
+                string refusal = null;
+                bool failed = false;
+                while (!failed && (next < wanted.Count || _uploads.Count > 0))
+                {
+                    int lanes = EditorApplication.isPlaying ? 1 : SyncRequest.MaxParallel;
+                    while (next < wanted.Count && _uploads.Count < lanes)
+                    {
+                        var blob = wanted[next++];
+                        _uploads.Add(SyncRequest.Put(blob.url, Path.Combine(packed, blob.hash + ".gz"), "application/gzip", RequestTimeoutMs));
+                    }
+                    for (int i = _uploads.Count - 1; i >= 0; i--)
+                    {
+                        var upload = _uploads[i];
+                        if (!upload.isDone)
+                            continue;
+                        _uploads.RemoveAt(i);
+                        sent++;
+                        if (upload.code >= 200 && upload.code < 300)
+                            continue;
+                        failed = true;
+                        refused = upload.code;
+                        refusal = upload.text;
+                    }
+                    Report(sent, total, "collision shapes and network schema");
+                    yield return null;
+                }
+                if (failed)
+                {
+                    AbortUploads();
+                    if (refused >= 400 && refused < 500)
+                        BuildSyncReport.Send("upload", build, "blob " + refused + " " + Cut(refusal));
+                    yield break;
                 }
 
                 if (string.IsNullOrEmpty(ticket.manifestUrl))
@@ -1071,13 +1091,11 @@ namespace PurrNet.Services.Editor.Capture
             return json.Substring(0, json.Length - 1) + "," + members + "}";
         }
 
-        static IEnumerator Pace(long bytes)
+        static void AbortUploads()
         {
-            if (Application.isBatchMode)
-                yield break;
-            double until = EditorApplication.timeSinceStartup + bytes / PaceBytesPerSecond;
-            while (EditorApplication.timeSinceStartup < until)
-                yield return null;
+            foreach (var upload in _uploads)
+                upload.Abort();
+            _uploads.Clear();
         }
 
         static bool IsHash(string hash)

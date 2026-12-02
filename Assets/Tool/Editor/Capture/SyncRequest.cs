@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
@@ -15,6 +16,8 @@ namespace PurrNet.Services.Editor.Capture
             public long code;
             public string text;
         }
+
+        public const int MaxParallel = 6;
 
         static HttpClient _client;
 
@@ -46,13 +49,29 @@ namespace PurrNet.Services.Editor.Capture
                 Content = new StringContent(json, new UTF8Encoding(false), "application/json")
             }, key, timeoutMs);
 
-        public static SyncRequest Put(string url, string path, string contentType, int timeoutMs) =>
-            Start(() =>
+        public static SyncRequest Put(string url, string path, string contentType, int timeoutMs)
+        {
+            Widen(url);
+            return Start(() =>
             {
                 var content = new StreamContent(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read));
                 content.Headers.ContentType = new MediaTypeHeaderValue(contentType);
                 return new HttpRequestMessage(HttpMethod.Put, url) { Content = content };
             }, null, timeoutMs);
+        }
+
+        static void Widen(string url)
+        {
+            try
+            {
+                var point = ServicePointManager.FindServicePoint(new Uri(url));
+                if (point.ConnectionLimit < MaxParallel)
+                    point.ConnectionLimit = MaxParallel;
+            }
+            catch (Exception)
+            {
+            }
+        }
 
         static SyncRequest Start(Func<HttpRequestMessage> make, string key, int timeoutMs)
         {
