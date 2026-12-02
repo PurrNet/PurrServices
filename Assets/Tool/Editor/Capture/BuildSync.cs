@@ -392,6 +392,7 @@ namespace PurrNet.Services.Editor.Capture
             var group = BuildPipeline.GetBuildTargetGroup(summary.platform);
             var named = NamedBuildTarget.FromBuildTargetGroup(group);
             string netcode = PurrNet.Utils.PurrMetadata.version;
+            var package = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(BuildSync).Assembly);
             var manifest = new PartJson().BeginObject()
                 .Prop("format", "purrbuild").Prop("version", 6)
                 .Prop("build", build)
@@ -399,6 +400,7 @@ namespace PurrNet.Services.Editor.Capture
                 .Prop("game", Application.productName).Prop("gameVersion", Application.version)
                 .Prop("unity", Application.unityVersion)
                 .Prop("netcode", netcode)
+                .Prop("purrservices", package != null ? package.version : "")
                 .Prop("platform", summary.platform.ToString())
                 .Prop("backend", PlayerSettings.GetScriptingBackend(named).ToString())
                 .Prop("defines", PlayerSettings.GetScriptingDefineSymbols(named))
