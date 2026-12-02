@@ -1,3 +1,10 @@
+## [1.3.7-beta.3](https://github.com/PurrNet/PurrServices/compare/v1.3.7-beta.2...v1.3.7-beta.3) (2026-12-02)
+
+
+### Bug Fixes
+
+* Improve sync worker speed ([86f497d](https://github.com/PurrNet/PurrServices/commit/86f497dfafb2f18d694868703ef5260b2c7cc9da))
+
 ## [1.3.7-beta.2](https://github.com/PurrNet/PurrServices/compare/v1.3.7-beta.1...v1.3.7-beta.2) (2026-12-02)
 
 
