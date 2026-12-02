@@ -35,6 +35,8 @@ namespace PurrNet.Services.Editor.Capture
         const int BatchTimeoutMs = 60000;
         const int BatchReportMs = 3000;
         const double BatchDescribeSeconds = 20;
+        const double ForegroundSeconds = 3;
+        const string Waiting = "network prefabs and scenes (continues while Unity is in the background)";
         const int UnloadEvery = 64;
         const long UnloadAfterBytes = 256L * 1024 * 1024;
         const int DescribeChunk = 150;
@@ -66,6 +68,7 @@ namespace PurrNet.Services.Editor.Capture
         static readonly HashSet<string> _forgotten = new HashSet<string>();
         static readonly HashSet<string> _seen = new HashSet<string>();
         static readonly SceneDescriber _describer = new SceneDescriber();
+        static readonly Stopwatch _foreground = new Stopwatch();
         static long _memoryAfterUnload;
 
         [InitializeOnLoadMethod]
@@ -220,6 +223,7 @@ namespace PurrNet.Services.Editor.Capture
             if (!Application.isBatchMode)
                 _progress = Progress.Start("Syncing with PurrServices", null, Progress.Options.None);
             LoadCache();
+            _foreground.Reset();
 
             for (int i = 0; i < pending.Count; i++)
             {
@@ -246,10 +250,12 @@ namespace PurrNet.Services.Editor.Capture
             var timer = Stopwatch.StartNew();
             if (Directory.Exists(raw))
             {
-                foreach (var path in Directory.GetFiles(raw))
+                var files = Directory.GetFiles(raw);
+                for (int i = 0; i < files.Length; i++)
                 {
-                    Gzip(Path.Combine(packed, Path.GetFileName(path) + ".gz"), File.ReadAllBytes(path));
-                    File.Delete(path);
+                    Report(i, files.Length, "preparing");
+                    Gzip(Path.Combine(packed, Path.GetFileName(files[i]) + ".gz"), File.ReadAllBytes(files[i]));
+                    File.Delete(files[i]);
                     yield return null;
                 }
             }
@@ -266,15 +272,10 @@ namespace PurrNet.Services.Editor.Capture
             var budget = Stopwatch.StartNew();
             _memoryAfterUnload = Memory();
 
-            if (newest && !File.Exists(Path.Combine(folder, ManagerPrefabsFile)))
+            if (newest && !File.Exists(Path.Combine(folder, ManagerPrefabsFile)) && (dry || Application.isBatchMode || MayWork(false)))
             {
-                while (!dry && !Application.isBatchMode && Busy())
-                    yield return null;
-                timer.Restart();
-                File.WriteAllText(Path.Combine(folder, ManagerPrefabsFile), FindManagerPrefabs());
-                stats.managerScanMs = timer.ElapsedMilliseconds;
+                ScanManagers(folder, stats);
                 dirty = true;
-                Unload();
             }
 
             // Safety cap: a folder that never empties must not loop forever.
@@ -302,6 +303,16 @@ namespace PurrNet.Services.Editor.Capture
 
                 if (!newest || !budgetLeft)
                     break;
+                if (!File.Exists(Path.Combine(folder, ManagerPrefabsFile)))
+                {
+                    while (!dry && !Application.isBatchMode && !MayWork(false))
+                    {
+                        Report(0, 1, Waiting);
+                        yield return null;
+                    }
+                    ScanManagers(folder, stats);
+                    dirty = true;
+                }
                 var scenes = new List<(int index, string path)>();
                 foreach (var scene in scenesLater)
                 {
@@ -315,11 +326,17 @@ namespace PurrNet.Services.Editor.Capture
                 }
                 var remaining = Remaining(queue, done, build);
                 if (remaining.Count == 0 && scenes.Count == 0)
+                {
+                    if (dirty && !dry)
+                        continue;
                     break;
+                }
 
-                int described = 0, total = scenes.Count + remaining.Count;
+                int described = 0, total = remaining.Count + scenes.Count;
                 while (described < total && described < DescribeChunk)
                 {
+                    bool isScene = described >= remaining.Count;
+                    bool opens = isScene && !Loaded(scenes[described - remaining.Count].path);
                     if (Application.isBatchMode && !dry)
                     {
                         if (budget.Elapsed.TotalSeconds >= BatchDescribeSeconds)
@@ -330,24 +347,26 @@ namespace PurrNet.Services.Editor.Capture
                     }
                     else if (!dry)
                     {
-                        while (Busy())
+                        while (!MayWork(opens))
                         {
-                            Report(described, total, "network prefabs and scenes (continues while Unity is in the background)");
+                            Report(described, total, Waiting);
                             yield return null;
                         }
                     }
 
                     timer.Restart();
-                    if (described < scenes.Count)
+                    if (Focused())
+                        _foreground.Start();
+                    if (isScene)
                     {
-                        DescribeScene(folder, scenes[described], scenesDone);
+                        DescribeScene(folder, scenes[described - remaining.Count], scenesDone);
                         stats.scenesMs += timer.ElapsedMilliseconds;
                         stats.scenes++;
                         Unload();
                     }
                     else
                     {
-                        Describe(folder, remaining[described - scenes.Count], done);
+                        Describe(folder, remaining[described], done);
                         stats.prefabsMs += timer.ElapsedMilliseconds;
                         stats.prefabs++;
                     }
@@ -355,6 +374,7 @@ namespace PurrNet.Services.Editor.Capture
                     dirty = true;
                     if (described % UnloadEvery == 0 || Memory() - _memoryAfterUnload >= UnloadAfterBytes)
                         Unload();
+                    _foreground.Stop();
                     Report(described, total, "network prefabs and scenes");
                     yield return null;
                 }
@@ -374,8 +394,30 @@ namespace PurrNet.Services.Editor.Capture
         }
 
         static bool Busy() =>
-            InternalEditorUtility.isApplicationActive || EditorApplication.isPlayingOrWillChangePlaymode ||
-            EditorApplication.isCompiling || EditorApplication.isUpdating || BuildPipeline.isBuildingPlayer;
+            EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isCompiling || EditorApplication.isUpdating ||
+            BuildPipeline.isBuildingPlayer;
+
+        static bool Focused() => InternalEditorUtility.isApplicationActive;
+
+        static bool MayWork(bool opensScene) =>
+            !Busy() && (!Focused() || (!opensScene && _foreground.Elapsed.TotalSeconds < ForegroundSeconds));
+
+        static bool Loaded(string path)
+        {
+            var scene = SceneManager.GetSceneByPath(path);
+            return scene.IsValid() && scene.isLoaded;
+        }
+
+        static void ScanManagers(string folder, DryRunStats stats)
+        {
+            var timer = Stopwatch.StartNew();
+            if (Focused())
+                _foreground.Start();
+            File.WriteAllText(Path.Combine(folder, ManagerPrefabsFile), FindManagerPrefabs());
+            stats.managerScanMs = timer.ElapsedMilliseconds;
+            Unload();
+            _foreground.Stop();
+        }
 
         static long Memory() => UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong();
 
