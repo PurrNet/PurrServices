@@ -1,3 +1,13 @@
+## [1.3.7](https://github.com/PurrNet/PurrServices/compare/v1.3.6...v1.3.7) (2026-12-02)
+
+
+### Bug Fixes
+
+* Further sync worker improvements ([f96bdd9](https://github.com/PurrNet/PurrServices/commit/f96bdd9fc536d8e9043e8d28a94d9aabb99f0358))
+* Improve sync worker speed ([86f497d](https://github.com/PurrNet/PurrServices/commit/86f497dfafb2f18d694868703ef5260b2c7cc9da))
+* Manifest including purr service version ([dcf9326](https://github.com/PurrNet/PurrServices/commit/dcf9326433f6a4ef907d06285a795a59b7d897da))
+* Relay cap no noise in console + mem repair ([01d53a2](https://github.com/PurrNet/PurrServices/commit/01d53a200ee041b89f47a3c3b5cbd80f042e509e))
+
 ## [1.3.7-beta.4](https://github.com/PurrNet/PurrServices/compare/v1.3.7-beta.3...v1.3.7-beta.4) (2026-12-02)
 
 
