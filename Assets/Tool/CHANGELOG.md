@@ -1,3 +1,10 @@
+## [1.3.7-beta.2](https://github.com/PurrNet/PurrServices/compare/v1.3.7-beta.1...v1.3.7-beta.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* Manifest including purr service version ([dcf9326](https://github.com/PurrNet/PurrServices/commit/dcf9326433f6a4ef907d06285a795a59b7d897da))
+
 ## [1.3.7-beta.1](https://github.com/PurrNet/PurrServices/compare/v1.3.6...v1.3.7-beta.1) (2026-12-01)
 
 
