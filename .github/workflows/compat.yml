@@ -64,7 +64,6 @@ jobs:
           containerRegistryImageVersion: '4'
           # Pinned: "latest" looks the release up through GitHub's API, which rate-limits parallel jobs (403).
           cliVersion: v0.1.77
-          coverageEnabled: false
           testMode: editmode
           artifactsPath: artifacts
           checkName: Unity ${{ matrix.unity }} (${{ matrix.config }})

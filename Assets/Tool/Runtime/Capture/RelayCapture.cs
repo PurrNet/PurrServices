@@ -46,9 +46,16 @@ namespace PurrNet.Services.Capture
         {
             if ((Application.isEditor && !runInEditor) || CaptureEnvironment.runningOnCI)
                 return;
-            if (!PurrServicesProjectLink.isLinked)
+            if (Debug.isDebugBuild && !Application.isEditor)
                 return;
-            CaptureRunner.Create();
+            try
+            {
+                if (PurrServicesProjectLink.isLinked)
+                    CaptureRunner.Create();
+            }
+            catch (Exception)
+            {
+            }
         }
     }
 
@@ -122,7 +129,7 @@ namespace PurrNet.Services.Capture
             }
             catch (Exception e)
             {
-                Fail(e);
+                Fail("update", e);
             }
         }
 
@@ -333,7 +340,7 @@ namespace PurrNet.Services.Capture
             }
             catch (Exception e)
             {
-                Fail(e);
+                Fail("camera", e);
             }
         }
 
@@ -349,7 +356,7 @@ namespace PurrNet.Services.Capture
             }
             catch (Exception e)
             {
-                Fail(e);
+                Fail("camera", e);
             }
         }
 
@@ -439,7 +446,7 @@ namespace PurrNet.Services.Capture
             _uploader.Rescan();
         }
 
-        void Fail(Exception e)
+        void Fail(string stage, Exception e)
         {
             _failed = true;
             try
@@ -453,7 +460,7 @@ namespace PurrNet.Services.Capture
             Listen(false);
             PurrTransport.relaySignInBuild = null;
             PurrTransport.relaySignInTag = null;
-            Debug.LogWarning("[PurrServices] Capture stopped: " + e.Message);
+            CaptureReport.Send(this, stage, e);
         }
 
         void OnApplicationPause(bool paused)
@@ -466,7 +473,7 @@ namespace PurrNet.Services.Capture
             }
             catch (Exception e)
             {
-                Fail(e);
+                Fail("pause", e);
             }
         }
 
