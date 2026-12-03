@@ -1,3 +1,10 @@
+## [1.3.8-beta.1](https://github.com/PurrNet/PurrServices/compare/v1.3.7...v1.3.8-beta.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* Improve 2D collider description ([ce426bc](https://github.com/PurrNet/PurrServices/commit/ce426bcb6377b94953e905536d16624a4776f124))
+
 ## [1.3.7](https://github.com/PurrNet/PurrServices/compare/v1.3.6...v1.3.7) (2026-12-02)
 
 
