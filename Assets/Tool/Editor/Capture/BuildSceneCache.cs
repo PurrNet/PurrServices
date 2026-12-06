@@ -1,12 +1,14 @@
-#if UNITY_7000_0_OR_NEWER
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 using UnityEditor;
+#if UNITY_7000_0_OR_NEWER
 using UnityEditor.Build.Content;
+#endif
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -14,7 +16,7 @@ namespace PurrNet.Services.Editor.Capture
 {
     internal static class BuildSceneCache
     {
-        internal const int Format = 1;
+        internal const int Format = 2;
 
         const string Folder = "Library/PurrServices/SceneCache";
         const string BlobFolder = Folder + "/blobs";
@@ -33,6 +35,8 @@ namespace PurrNet.Services.Editor.Capture
             public readonly List<string> managers = new List<string>();
             public readonly List<(string hash, string kind, byte[] data)> blobs = new List<(string, string, byte[])>();
         }
+
+        static readonly Regex BlobName = new Regex("\"([0-9a-f]{64})\"", RegexOptions.CultureInvariant);
 
         static bool _listening;
         static bool _full;
@@ -105,9 +109,8 @@ namespace PurrNet.Services.Editor.Capture
             {
                 string folder = EntryFolder(Key(scene.path));
                 bool known = Directory.Exists(folder);
-                bool knownPartly = known && File.Exists(Path.Combine(folder, PartialFile));
                 bool fully = full && _time.Elapsed.TotalSeconds < BuildSync.SceneBudgetSeconds;
-                if (known && (!knownPartly || !fully))
+                if (known && !fully)
                     return;
 
                 var describer = new SceneDescriber();
@@ -124,20 +127,50 @@ namespace PurrNet.Services.Editor.Capture
             }
         }
 
+        internal static void Keep(string scenePath, string json, List<string> managers,
+            Dictionary<string, (string kind, byte[] data)> blobs, bool partial)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(scenePath) || !json.StartsWith(IndexPrefix, StringComparison.Ordinal))
+                    return;
+                var used = new Dictionary<string, (string kind, byte[] data)>();
+                foreach (Match match in BlobName.Matches(json))
+                {
+                    string hash = match.Groups[1].Value;
+                    if (blobs.TryGetValue(hash, out var blob))
+                        used[hash] = blob;
+                }
+                Store(EntryFolder(Key(scenePath)), json, managers, used, partial);
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        internal static string WithIndex(string json, int index)
+        {
+            if (json == null || !json.StartsWith(IndexPrefix, StringComparison.Ordinal))
+                return null;
+            return "{\"index\":" + index.ToString(CultureInfo.InvariantCulture) + "," + json.Substring(IndexPrefix.Length);
+        }
+
         internal static bool TryRead(string scenePath, int index, out Entry entry)
         {
             entry = null;
+            if (string.IsNullOrEmpty(scenePath))
+                return false;
             string folder = EntryFolder(Key(scenePath));
             string sceneFile = Path.Combine(folder, SceneFile);
             if (!File.Exists(sceneFile))
                 return false;
 
-            string json = File.ReadAllText(sceneFile);
-            if (!json.StartsWith(IndexPrefix, StringComparison.Ordinal))
+            string json = WithIndex(File.ReadAllText(sceneFile), index);
+            if (json == null)
                 return false;
             var read = new Entry
             {
-                scene = "{\"index\":" + index.ToString(CultureInfo.InvariantCulture) + "," + json.Substring(IndexPrefix.Length),
+                scene = json,
                 partial = File.Exists(Path.Combine(folder, PartialFile)),
             };
 
@@ -173,10 +206,27 @@ namespace PurrNet.Services.Editor.Capture
             hash.Append(Format);
             foreach (var dependency in dependencies)
             {
+                if (IsCode(dependency))
+                    continue;
                 hash.Append(dependency);
                 hash.Append(AssetDatabase.GetAssetDependencyHash(dependency).ToString());
             }
             return hash.ToString();
+        }
+
+        static bool IsCode(string path) =>
+            path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase);
+
+        internal static bool Has(string scenePath)
+        {
+            try
+            {
+                return !string.IsNullOrEmpty(scenePath) && File.Exists(Path.Combine(EntryFolder(Key(scenePath)), SceneFile));
+            }
+            catch (Exception)
+            {
+                return false;
+            }
         }
 
         static string EntryFolder(string key) => Path.Combine(Folder, key);
@@ -263,6 +313,7 @@ namespace PurrNet.Services.Editor.Capture
         }
     }
 
+#if UNITY_7000_0_OR_NEWER
     internal sealed class BuildScenePostprocessor : AssetPostprocessor
     {
         public override uint GetVersion() => (uint)(SceneDescriber.Version * 1000 + BuildSceneCache.Format);
@@ -273,5 +324,5 @@ namespace PurrNet.Services.Editor.Capture
                 BuildSceneCache.Describe(scene);
         }
     }
-}
 #endif
+}

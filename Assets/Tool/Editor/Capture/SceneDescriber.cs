@@ -22,7 +22,7 @@ namespace PurrNet.Services.Editor.Capture
         public const int MaxNodes = 250000;
 
         // Part of every prefab fingerprint: bump when descriptions change so cached ones are made again.
-        public const int Version = 3;
+        public const int Version = 4;
 
         /// <summary>
         /// Networked components from PurrNet's side systems that are not a NetworkIdentity, such as PurrDiction's
@@ -385,12 +385,46 @@ namespace PurrNet.Services.Editor.Capture
                     json.EndArray();
                     break;
                 }
+                case CompositeCollider2D composite:
+                {
+                    Shape2D(json, "composite2d", composite);
+                    json.Key("paths").BeginArray();
+                    for (int path = 0; path < composite.pathCount; path++)
+                    {
+                        var points = new Vector2[composite.GetPathPointCount(path)];
+                        int count = composite.GetPath(path, points);
+                        json.BeginArray();
+                        for (int i = 0; i < count; i++)
+                            json.Value(Round(points[i].x)).Value(Round(points[i].y));
+                        json.EndArray();
+                    }
+                    json.EndArray();
+                    break;
+                }
+                case EdgeCollider2D edge:
+                {
+                    Shape2D(json, "edge2d", edge);
+                    json.Prop("radius", Round(edge.edgeRadius));
+                    json.Key("points").BeginArray();
+                    foreach (var point in edge.points)
+                        json.Value(Round(point.x)).Value(Round(point.y));
+                    json.EndArray();
+                    break;
+                }
                 case Collider2D other2D:
-                    Shape2D(json, "collider2d", other2D);
+                {
+                    string hash = Composited(other2D) ? null : FlatBlob(other2D);
+                    Shape2D(json, hash != null ? "mesh2d" : "collider2d", other2D);
                     json.Prop("type", other2D.GetType().Name);
+                    if (hash != null)
+                    {
+                        json.Prop("blob", hash);
+                        break;
+                    }
                     Vector(json, "center", other2D.bounds.center);
                     Vector(json, "extents", other2D.bounds.extents);
                     break;
+                }
 #endif
             }
             json.EndObject();
@@ -571,7 +605,71 @@ namespace PurrNet.Services.Editor.Capture
                 json.Prop("trigger", true);
             if (!collider.enabled)
                 json.Prop("disabled", true);
+            if (Composited(collider))
+                json.Prop("composited", true);
             Vector(json, "offset", collider.offset);
+        }
+
+        static bool Composited(Collider2D collider)
+        {
+#if UNITY_2023_1_OR_NEWER
+            if (collider.compositeOperation == Collider2D.CompositeOperation.None)
+                return false;
+#else
+            if (!collider.usedByComposite)
+                return false;
+#endif
+            var composite = collider.composite;
+            return composite && composite.enabled && composite.pathCount > 0;
+        }
+
+        string FlatBlob(Collider2D collider)
+        {
+            Mesh mesh = null;
+            try
+            {
+                mesh = collider.CreateMesh(true, true);
+                if (!mesh)
+                    return null;
+                var vertices = mesh.vertices;
+                var triangles = mesh.triangles;
+                if (vertices.Length == 0 || triangles.Length == 0 || triangles.Length > MaxMeshIndices)
+                    return null;
+
+                var toLocal = collider.transform.worldToLocalMatrix;
+                bool small = vertices.Length <= ushort.MaxValue;
+                using var stream = new MemoryStream(17 + vertices.Length * 12 + triangles.Length * (small ? 2 : 4));
+                using var writer = new BinaryWriter(stream);
+                writer.Write(Encoding.ASCII.GetBytes("PURRMESH"));
+                writer.Write((byte)1);
+                writer.Write(vertices.Length);
+                writer.Write(triangles.Length);
+                for (int i = 0; i < vertices.Length; i++)
+                {
+                    var local = toLocal.MultiplyPoint3x4(vertices[i]);
+                    writer.Write(local.x);
+                    writer.Write(local.y);
+                    writer.Write(0f);
+                }
+                for (int i = 0; i < triangles.Length; i++)
+                {
+                    if (small)
+                        writer.Write((ushort)triangles[i]);
+                    else
+                        writer.Write(triangles[i]);
+                }
+                writer.Flush();
+                return Keep("mesh", stream.ToArray());
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+            finally
+            {
+                if (mesh)
+                    UnityEngine.Object.DestroyImmediate(mesh);
+            }
         }
 #endif
 
