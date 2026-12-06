@@ -27,6 +27,7 @@ namespace PurrNet.Services.Editor.Capture
         const string ManifestFile = "manifest.json.gz";
         const string ScenesDoneFile = "scenes-done.tsv";
         const string ManagerPrefabsFile = "manager-prefabs.json";
+        const string SceneManagersFile = "scene-managers.txt";
         const string ReportFile = "report.json";
         const int DryRunTimeoutMs = 4 * 60 * 60 * 1000;
         const int MaxAgeDays = 14;
@@ -667,9 +668,15 @@ namespace PurrNet.Services.Editor.Capture
                     scene = EditorSceneManager.OpenScene(entry.path, OpenSceneMode.Additive);
                     opened = true;
                 }
-                string json = BuildSync.DescribeScene(_describer, scene, entry.index, false, null);
+                var managers = new List<string>();
+                string unplaced = BuildSync.DescribeScene(_describer, scene, -1, false, managers);
+                string json = BuildSceneCache.WithIndex(unplaced, entry.index) ?? unplaced;
+                if (entry.index >= 0 && !BuildSceneCache.Has(entry.path))
+                    BuildSceneCache.Keep(entry.path, unplaced, managers, _describer.blobs, false);
                 blob = _describer.Keep("scene", Encoding.UTF8.GetBytes(json)) ?? "";
                 KeepDescribed(folder);
+                if (blob.Length > 0 && managers.Count > 0)
+                    File.AppendAllText(Path.Combine(folder, SceneManagersFile), string.Join("\n", managers) + "\n");
             }
             catch (Exception e)
             {
@@ -797,8 +804,26 @@ namespace PurrNet.Services.Editor.Capture
             {
             }
 
+            var sceneManagers = new PartJson().BeginArray();
+            try
+            {
+                string path = Path.Combine(folder, SceneManagersFile);
+                if (File.Exists(path))
+                {
+                    foreach (var line in File.ReadAllLines(path))
+                    {
+                        if (line.Length > 0)
+                            sceneManagers.RawValue(line);
+                    }
+                }
+            }
+            catch (Exception)
+            {
+            }
+            sceneManagers.EndArray();
+
             return "\"prefabs\":" + prefabs + ",\"prefabsListed\":" + queue.Count + ",\"prefabsFailed\":" + failed +
-                   ",\"sceneDescriptions\":" + scenes + ",\"managerPrefabs\":" + managers;
+                   ",\"sceneDescriptions\":" + scenes + ",\"sceneManagers\":" + sceneManagers + ",\"managerPrefabs\":" + managers;
         }
 
         sealed class DryRunStats
