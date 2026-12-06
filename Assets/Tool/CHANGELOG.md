@@ -1,3 +1,11 @@
+## [1.3.8](https://github.com/PurrNet/PurrServices/compare/v1.3.7...v1.3.8) (2026-12-06)
+
+
+### Bug Fixes
+
+* Build syncing stripping ([167e43c](https://github.com/PurrNet/PurrServices/commit/167e43c63e983348b4ee1ee132cd50d7f240b919))
+* Improve 2D collider description ([ce426bc](https://github.com/PurrNet/PurrServices/commit/ce426bcb6377b94953e905536d16624a4776f124))
+
 ## [1.3.8-beta.2](https://github.com/PurrNet/PurrServices/compare/v1.3.8-beta.1...v1.3.8-beta.2) (2026-12-06)
 
 
