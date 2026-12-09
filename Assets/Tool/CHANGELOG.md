@@ -1,3 +1,10 @@
+## [1.3.9-beta.1](https://github.com/PurrNet/PurrServices/compare/v1.3.8...v1.3.9-beta.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* Continue syncing to be less intrusive ([c6f1f14](https://github.com/PurrNet/PurrServices/commit/c6f1f14fbcc3c948f3e3873d5a19410fa7f613ab))
+
 ## [1.3.8](https://github.com/PurrNet/PurrServices/compare/v1.3.7...v1.3.8) (2026-12-06)
 
 
