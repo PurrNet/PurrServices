@@ -109,7 +109,7 @@ namespace PurrNet.Services.Editor.Capture
             {
                 string folder = EntryFolder(Key(scene.path));
                 bool known = Directory.Exists(folder);
-                bool fully = full && _time.Elapsed.TotalSeconds < BuildSync.SceneBudgetSeconds;
+                bool fully = full && (Application.isBatchMode || _time.Elapsed.TotalSeconds < BuildSync.SceneBudgetSeconds);
                 if (known && !fully)
                     return;
 

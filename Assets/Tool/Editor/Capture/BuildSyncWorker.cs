@@ -29,13 +29,17 @@ namespace PurrNet.Services.Editor.Capture
         const string ManagerPrefabsFile = "manager-prefabs.json";
         const string SceneManagersFile = "scene-managers.txt";
         const string ReportFile = "report.json";
-        const int DryRunTimeoutMs = 4 * 60 * 60 * 1000;
         const int MaxAgeDays = 14;
-        const int AskTimeoutMs = 15000;
-        const int RequestTimeoutMs = 120000;
-        const int BatchTimeoutMs = 60000;
-        const int BatchReportMs = 3000;
-        const double BatchDescribeSeconds = 20;
+        const int QuietMs = 60000;
+        const int AnswerMs = 5 * QuietMs;
+        const int BatchQuietMs = AnswerMs + QuietMs;
+        const int BatchReportMs = 10000;
+        const int UploadTries = 3;
+        const int CompleteAsks = 30;
+        const int CompletePauseMs = 5000;
+        const double LinkMinutes = 45;
+        const double RetryFirstSeconds = 300;
+        const double RetryMaxSeconds = 3600;
         const double ForegroundSeconds = 3;
         const string Waiting = "network prefabs and scenes (continues while Unity is in the background)";
         const int UnloadEvery = 64;
@@ -49,7 +53,8 @@ namespace PurrNet.Services.Editor.Capture
             Ok,
             Gone,
             Retry,
-            Offline
+            Offline,
+            Again
         }
 
         struct Prefab
@@ -71,6 +76,14 @@ namespace PurrNet.Services.Editor.Capture
         static readonly SceneDescriber _describer = new SceneDescriber();
         static readonly Stopwatch _foreground = new Stopwatch();
         static long _memoryAfterUnload;
+        static long _steps;
+        static string _doing = "starting";
+        static string _why;
+        static bool _halted;
+        static int _wantedBefore = int.MaxValue;
+        static bool _retrying;
+        static double _retryAt;
+        static double _retryAfter = RetryFirstSeconds;
 
         [InitializeOnLoadMethod]
         static void OnLoad()
@@ -99,6 +112,8 @@ namespace PurrNet.Services.Editor.Capture
                 BuildSyncReport.Send("worker", _build, e);
                 Stop();
             }
+            if (!wait && _running == null)
+                Later();
         }
 
         static void Start(bool wait)
@@ -115,13 +130,23 @@ namespace PurrNet.Services.Editor.Capture
             _running = Run(pending);
             if (wait)
             {
-                var watch = Stopwatch.StartNew();
-                long limit = BuildSync.dryRun ? DryRunTimeoutMs : BatchTimeoutMs;
+                var quiet = Stopwatch.StartNew();
+                long seen = Activity();
                 bool more = true;
                 try
                 {
-                    while ((more = _running.MoveNext()) && watch.ElapsedMilliseconds < limit)
+                    while ((more = _running.MoveNext()))
+                    {
+                        long now = Activity();
+                        if (now != seen)
+                        {
+                            seen = now;
+                            quiet.Restart();
+                        }
+                        else if (quiet.ElapsedMilliseconds >= BatchQuietMs)
+                            break;
                         Thread.Sleep(5);
+                    }
                 }
                 catch (Exception e)
                 {
@@ -129,12 +154,45 @@ namespace PurrNet.Services.Editor.Capture
                     BuildSyncReport.Send("worker", _build, e);
                 }
                 if (more && _outcome != Outcome.Offline)
-                    BuildSyncReport.Send("batch_timeout", _build, "not finished within " + limit / 1000 + " s");
+                    BuildSyncReport.Send("stalled", _build, "nothing moved for " + BatchQuietMs / 1000 + " s while " + _doing);
                 Stop();
                 BuildSyncReport.Flush(BatchReportMs);
             }
             else
                 EditorApplication.update += Step;
+        }
+
+        static long Activity() => SyncRequest.moved + _steps;
+
+        static void Later()
+        {
+            try
+            {
+                if (_retrying || Application.isBatchMode || BuildSync.dryRun)
+                    return;
+                if (Pending().Count == 0)
+                {
+                    _retryAfter = RetryFirstSeconds;
+                    return;
+                }
+                _retrying = true;
+                _retryAt = EditorApplication.timeSinceStartup + _retryAfter;
+                _retryAfter = Math.Min(_retryAfter * 2, RetryMaxSeconds);
+                EditorApplication.update += Retry;
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        static void Retry()
+        {
+            if (EditorApplication.timeSinceStartup < _retryAt)
+                return;
+            EditorApplication.update -= Retry;
+            _retrying = false;
+            if (_running == null)
+                Kick(false);
         }
 
         static void Step()
@@ -161,6 +219,8 @@ namespace PurrNet.Services.Editor.Capture
                         break;
                     }
                 }
+                if (_running == null)
+                    Later();
             }
             catch (Exception)
             {
@@ -225,13 +285,14 @@ namespace PurrNet.Services.Editor.Capture
                 _progress = Progress.Start("Syncing with PurrServices", null, Progress.Options.None);
             LoadCache();
             _foreground.Reset();
+            _halted = false;
 
             for (int i = 0; i < pending.Count; i++)
             {
                 var sync = Sync(pending[i], i == pending.Count - 1, endpoint, key);
                 while (sync.MoveNext())
                     yield return null;
-                if (_outcome == Outcome.Offline)
+                if (_outcome == Outcome.Offline || _halted)
                     yield break;
             }
         }
@@ -240,6 +301,8 @@ namespace PurrNet.Services.Editor.Capture
         {
             _outcome = Outcome.Ok;
             _knownLeft = false;
+            _why = null;
+            _wantedBefore = int.MaxValue;
             bool dry = BuildSync.dryRun;
             var stats = new DryRunStats();
             string build = Path.GetFileName(folder);
@@ -257,6 +320,7 @@ namespace PurrNet.Services.Editor.Capture
                     Report(i, files.Length, "preparing");
                     Gzip(Path.Combine(packed, Path.GetFileName(files[i]) + ".gz"), File.ReadAllBytes(files[i]));
                     File.Delete(files[i]);
+                    _steps++;
                     yield return null;
                 }
             }
@@ -267,10 +331,8 @@ namespace PurrNet.Services.Editor.Capture
             var scenesLater = ReadScenesLater(folder);
             var scenesDone = ReadScenesDone(folder);
             bool dirty = false;
-            bool budgetLeft = true;
             // Scenes cannot be opened while a build runs (command-line builds sync inside it).
             bool scenesWait = false;
-            var budget = Stopwatch.StartNew();
             _memoryAfterUnload = Memory();
 
             if (newest && !File.Exists(Path.Combine(folder, ManagerPrefabsFile)) && (dry || Application.isBatchMode || MayWork(false)))
@@ -293,8 +355,15 @@ namespace PurrNet.Services.Editor.Capture
                         Discard(folder);
                         yield break;
                     }
+                    if (_outcome == Outcome.Again)
+                        continue;
                     if (_outcome != Outcome.Ok)
+                    {
+                        if (_outcome == Outcome.Retry && _why != null)
+                            BuildSyncReport.Send("unfinished", build, _why);
                         yield break;
+                    }
+                    _wantedBefore = int.MaxValue;
                     File.WriteAllText(Path.Combine(folder, SyncedFile), "");
                     Remember(done);
                     dirty = false;
@@ -302,7 +371,7 @@ namespace PurrNet.Services.Editor.Capture
                     continue;
                 }
 
-                if (!newest || !budgetLeft)
+                if (!newest)
                     break;
                 if (!File.Exists(Path.Combine(folder, ManagerPrefabsFile)))
                 {
@@ -338,21 +407,10 @@ namespace PurrNet.Services.Editor.Capture
                 {
                     bool isScene = described >= remaining.Count;
                     bool opens = isScene && !Loaded(scenes[described - remaining.Count].path);
-                    if (Application.isBatchMode && !dry)
+                    while (!dry && !Application.isBatchMode && !MayWork(opens))
                     {
-                        if (budget.Elapsed.TotalSeconds >= BatchDescribeSeconds)
-                        {
-                            budgetLeft = false;
-                            break;
-                        }
-                    }
-                    else if (!dry)
-                    {
-                        while (!MayWork(opens))
-                        {
-                            Report(described, total, Waiting);
-                            yield return null;
-                        }
+                        Report(described, total, Waiting);
+                        yield return null;
                     }
 
                     timer.Restart();
@@ -372,6 +430,7 @@ namespace PurrNet.Services.Editor.Capture
                         stats.prefabs++;
                     }
                     described++;
+                    _steps++;
                     dirty = true;
                     if (described % UnloadEvery == 0 || Memory() - _memoryAfterUnload >= UnloadAfterBytes)
                         Unload();
@@ -415,6 +474,7 @@ namespace PurrNet.Services.Editor.Capture
             if (Focused())
                 _foreground.Start();
             File.WriteAllText(Path.Combine(folder, ManagerPrefabsFile), FindManagerPrefabs());
+            _steps++;
             stats.managerScanMs = timer.ElapsedMilliseconds;
             Unload();
             _foreground.Stop();
@@ -941,6 +1001,7 @@ namespace PurrNet.Services.Editor.Capture
             string endpoint, string key)
         {
             _outcome = Outcome.Retry;
+            _why = null;
             string build = Path.GetFileName(folder);
             string packed = Path.Combine(folder, PackedFolder);
 
@@ -1010,6 +1071,7 @@ namespace PurrNet.Services.Editor.Capture
                 yield return null;
             long code = _request.code;
             string answer = _request.text;
+            string unanswered = _request.stalled ? _request.error : null;
             bool ok = code == 200;
             Ticket ticket = default;
             if (ok)
@@ -1028,11 +1090,15 @@ namespace PurrNet.Services.Editor.Capture
             if (!ok)
             {
                 // 0 = offline; 4xx except 429 = permanent; anything else = retry.
-                _outcome = code == 0 ? Outcome.Offline : code >= 400 && code < 500 && code != 429 ? Outcome.Gone : Outcome.Retry;
+                _outcome = code == 0 && unanswered == null ? Outcome.Offline
+                    : code >= 400 && code < 500 && code != 429 ? Outcome.Gone : Outcome.Retry;
                 if (_outcome == Outcome.Gone)
                     BuildSyncReport.Send("ticket", build, Why(code, answer));
                 else
                     _knownLeft = false;
+                if (_outcome == Outcome.Retry)
+                    _why = "asking what is new: " + (unanswered ?? Why(code, answer));
+                _halted = unanswered != null;
                 yield break;
             }
             string project = PurrServicesProjectLink.buildProjectId;
@@ -1072,39 +1138,76 @@ namespace PurrNet.Services.Editor.Capture
                     }
                 }
 
-                int total = wanted.Count + 1, next = 0, sent = 0;
+                if (wanted.Count >= _wantedBefore)
+                {
+                    _why = "sent files were asked for again (" + wanted.Count + " of " + _wantedBefore + ")";
+                    yield break;
+                }
+
+                int total = wanted.Count + 1, sent = 0;
                 long refused = 0;
                 string refusal = null;
-                bool failed = false;
-                while (!failed && (next < wanted.Count || _uploads.Count > 0))
+                bool failed = false, expired = false, quiet = false;
+                var linksFrom = DateTime.UtcNow;
+                var waiting = new Queue<Blob>(wanted);
+                var flying = new List<Blob>();
+                var tried = new Dictionary<string, int>();
+                while ((!failed && !expired && waiting.Count > 0) || _uploads.Count > 0)
                 {
+                    expired = Math.Abs((DateTime.UtcNow - linksFrom).TotalMinutes) >= LinkMinutes;
                     int lanes = EditorApplication.isPlaying ? 1 : SyncRequest.MaxParallel;
-                    while (next < wanted.Count && _uploads.Count < lanes)
+                    while (!failed && !expired && waiting.Count > 0 && _uploads.Count < lanes)
                     {
-                        var blob = wanted[next++];
-                        _uploads.Add(SyncRequest.Put(blob.url, Path.Combine(packed, blob.hash + ".gz"), "application/gzip", RequestTimeoutMs));
+                        var blob = waiting.Dequeue();
+                        flying.Add(blob);
+                        _uploads.Add(SyncRequest.Put(blob.url, Path.Combine(packed, blob.hash + ".gz"), "application/gzip", QuietMs, AnswerMs));
                     }
                     for (int i = _uploads.Count - 1; i >= 0; i--)
                     {
                         var upload = _uploads[i];
                         if (!upload.isDone)
                             continue;
+                        var blob = flying[i];
                         _uploads.RemoveAt(i);
-                        sent++;
+                        flying.RemoveAt(i);
                         if (upload.code >= 200 && upload.code < 300)
+                        {
+                            sent++;
                             continue;
+                        }
+                        tried.TryGetValue(blob.hash, out int times);
+                        bool refusedForGood = upload.code >= 400 && upload.code < 500 && upload.code != 408 && upload.code != 429;
+                        if (failed || expired || (!refusedForGood && !upload.stalled && times + 1 < UploadTries))
+                        {
+                            tried[blob.hash] = times + 1;
+                            waiting.Enqueue(blob);
+                            continue;
+                        }
                         failed = true;
+                        quiet = upload.stalled;
                         refused = upload.code;
-                        refusal = upload.text;
+                        refusal = upload.code == 0 ? upload.error : upload.text;
                     }
                     Report(sent, total, "collision shapes and network schema");
                     yield return null;
                 }
-                if (failed)
+                AbortUploads();
+                if (failed || waiting.Count > 0)
                 {
-                    AbortUploads();
-                    if (refused >= 400 && refused < 500)
+                    if (failed && refused >= 400 && refused < 500 && refused != 408 && refused != 429)
+                    {
                         BuildSyncReport.Send("upload", build, "blob " + refused + " " + Cut(refusal));
+                        yield break;
+                    }
+                    if (sent > 0 && !quiet)
+                    {
+                        _wantedBefore = wanted.Count;
+                        _outcome = Outcome.Again;
+                        yield break;
+                    }
+                    _halted = quiet;
+                    _why = sent + " of " + wanted.Count + " files sent, then: " +
+                           (refused != 0 ? refused.ToString() : Cut(refusal ?? (failed ? "no answer" : "the upload links ran out")));
                     yield break;
                 }
 
@@ -1116,24 +1219,42 @@ namespace PurrNet.Services.Editor.Capture
                     yield return null;
                 long sentCode = _request.code;
                 string sentText = _request.text;
+                string sentError = _request.error;
+                _halted = _request.stalled;
                 Done();
                 if (sentCode < 200 || sentCode >= 300)
                 {
                     if (sentCode >= 400 && sentCode < 500)
                         BuildSyncReport.Send("upload", build, "manifest " + sentCode + " " + Cut(sentText));
+                    else
+                        _why = "the build description could not be sent: " + (sentCode == 0 ? Cut(sentError) : sentCode.ToString());
                     yield break;
                 }
 
-                var complete = Post($"{endpoint}/{build}/complete", key, "{}");
-                while (complete.MoveNext())
-                    yield return null;
-                long completeCode = _request.code;
-                string completeText = _request.text;
-                Done();
+                long completeCode = 0;
+                string completeText = null, completeError = null;
+                for (int asked = 0; asked < CompleteAsks; asked++)
+                {
+                    var complete = Post($"{endpoint}/{build}/complete", key, "{}");
+                    while (complete.MoveNext())
+                        yield return null;
+                    completeCode = _request.code;
+                    completeText = _request.text;
+                    completeError = _request.error;
+                    _halted = _request.stalled;
+                    Done();
+                    if (completeCode != 503 && completeCode != 429)
+                        break;
+                    var pause = Stopwatch.StartNew();
+                    while (pause.ElapsedMilliseconds < CompletePauseMs)
+                        yield return null;
+                }
                 if (completeCode != 200)
                 {
                     if (completeCode >= 400 && completeCode < 500 && completeCode != 429)
                         BuildSyncReport.Send("complete", build, Why(completeCode, completeText));
+                    else
+                        _why = "closing the sync: " + (completeCode == 0 ? Cut(completeError) : Why(completeCode, completeText));
                     yield break;
                 }
             }
@@ -1179,6 +1300,7 @@ namespace PurrNet.Services.Editor.Capture
 
         static void Report(int done, int total, string what)
         {
+            _doing = what + " (" + done + " of " + total + ")";
             if (_progress >= 0 && Progress.Exists(_progress))
                 Progress.Report(_progress, done, Math.Max(1, total), what);
         }
@@ -1214,13 +1336,13 @@ namespace PurrNet.Services.Editor.Capture
 
         static IEnumerator Post(string url, string key, string json)
         {
-            _request = SyncRequest.Post(url, key, json, AskTimeoutMs);
+            _request = SyncRequest.Post(url, key, json, QuietMs);
             return Wait(_request);
         }
 
         static IEnumerator Put(string url, string path)
         {
-            _request = SyncRequest.Put(url, path, "application/gzip", RequestTimeoutMs);
+            _request = SyncRequest.Put(url, path, "application/gzip", QuietMs, AnswerMs);
             return Wait(_request);
         }
 

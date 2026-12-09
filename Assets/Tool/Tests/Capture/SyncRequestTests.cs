@@ -14,7 +14,7 @@ public class SyncRequestTests
     sealed class Received
     {
         public string method, path, body, authorization, contentType, transferEncoding;
-        public long contentLength;
+        public long contentLength, bodyBytes;
     }
 
     HttpListener _listener;
@@ -24,6 +24,10 @@ public class SyncRequestTests
     int _answerCode;
     string _answerText;
     int _delayMs;
+    int _readChunk;
+    int _readPauseMs;
+    long _stopReadingAfter;
+    volatile bool _closing;
     readonly List<Received> _received = new List<Received>();
 
     [SetUp]
@@ -38,6 +42,10 @@ public class SyncRequestTests
         _answerCode = 200;
         _answerText = "{}";
         _delayMs = 0;
+        _readChunk = 0;
+        _readPauseMs = 0;
+        _stopReadingAfter = -1;
+        _closing = false;
         _received.Clear();
         _listener = new HttpListener();
         _listener.Prefixes.Add(_url);
@@ -49,6 +57,7 @@ public class SyncRequestTests
     [TearDown]
     public void TearDown()
     {
+        _closing = true;
         try
         {
             _listener.Close();
@@ -84,8 +93,23 @@ public class SyncRequestTests
                     authorization = request.Headers["Authorization"], contentType = request.ContentType,
                     transferEncoding = request.Headers["Transfer-Encoding"], contentLength = request.ContentLength64
                 };
-                using (var reader = new StreamReader(request.InputStream, Encoding.UTF8))
-                    received.body = reader.ReadToEnd();
+                if (_readChunk > 0)
+                {
+                    var buffer = new byte[_readChunk];
+                    int read;
+                    while (!_closing && (read = request.InputStream.Read(buffer, 0, buffer.Length)) > 0)
+                    {
+                        received.bodyBytes += read;
+                        while (!_closing && _stopReadingAfter >= 0 && received.bodyBytes >= _stopReadingAfter)
+                            Thread.Sleep(20);
+                        Thread.Sleep(_readPauseMs);
+                    }
+                }
+                else
+                {
+                    using (var reader = new StreamReader(request.InputStream, Encoding.UTF8))
+                        received.body = reader.ReadToEnd();
+                }
                 lock (_received)
                     _received.Add(received);
                 if (_delayMs > 0)
@@ -156,7 +180,7 @@ public class SyncRequestTests
         _file = Path.Combine(Path.GetTempPath(), "purr-sync-request-" + Guid.NewGuid().ToString("N"));
         string content = new string('x', 70000);
         File.WriteAllText(_file, content);
-        var request = SyncRequest.Put(_url + "blob", _file, "application/gzip", 5000);
+        var request = SyncRequest.Put(_url + "blob", _file, "application/gzip", 5000, 5000);
         Finish(request);
 
         Assert.That(request.code, Is.EqualTo(200));
@@ -215,10 +239,91 @@ public class SyncRequestTests
         Assert.That(request.code, Is.EqualTo(0));
     }
 
+    string BigFile(int megabytes)
+    {
+        _file = Path.Combine(Path.GetTempPath(), "purr-sync-request-" + Guid.NewGuid().ToString("N"));
+        var block = new byte[1024 * 1024];
+        new System.Random(7).NextBytes(block);
+        using (var file = File.Create(_file))
+        {
+            for (int i = 0; i < megabytes; i++)
+                file.Write(block, 0, block.Length);
+        }
+        return _file;
+    }
+
+    [Test]
+    public void ASlowUploadIsNotGivenUpWhileItMoves()
+    {
+        _readChunk = 512 * 1024;
+        _readPauseMs = 100;
+        long before = SyncRequest.moved;
+        var request = SyncRequest.Put(_url + "blob", BigFile(24), "application/gzip", 2500, 2500);
+        var watch = Stopwatch.StartNew();
+        Finish(request, 60000);
+
+        Assert.That(request.code, Is.EqualTo(200), request.error);
+        Assert.That(request.stalled, Is.False);
+        Assert.That(watch.ElapsedMilliseconds, Is.GreaterThan(3500), "the upload has to outlast the quiet limit for this test to mean anything");
+        Assert.That(Only().bodyBytes, Is.EqualTo(24L * 1024 * 1024));
+        Assert.That(request.sent, Is.GreaterThanOrEqualTo(24L * 1024 * 1024));
+        Assert.That(SyncRequest.moved - before, Is.GreaterThanOrEqualTo(24L * 1024 * 1024));
+    }
+
+    [Test]
+    public void AnUploadThatStopsMovingIsGivenUp()
+    {
+        _readChunk = 64 * 1024;
+        _stopReadingAfter = 256 * 1024;
+        var request = SyncRequest.Put(_url + "blob", BigFile(24), "application/gzip", 700, 30000);
+        Finish(request, 15000);
+
+        Assert.That(request.code, Is.EqualTo(0));
+        Assert.That(request.stalled, Is.True);
+        Assert.That(request.error, Does.StartWith("nothing moved"));
+        Assert.That(request.sent, Is.LessThan(24L * 1024 * 1024));
+    }
+
+    [Test]
+    public void TheAnswerToASentFileIsWaitedForLongerThanAStandstill()
+    {
+        _delayMs = 1500;
+        var request = SyncRequest.Put(_url + "blob", BigFile(1), "application/gzip", 300, 20000);
+        Finish(request, 15000);
+
+        Assert.That(request.code, Is.EqualTo(200), request.error);
+        Assert.That(request.stalled, Is.False);
+    }
+
+    [Test]
+    public void AnAnswerToASentFileThatNeverComesIsGivenUp()
+    {
+        _delayMs = 3000;
+        var request = SyncRequest.Put(_url + "blob", BigFile(1), "application/gzip", 20000, 700);
+        Finish(request, 5000);
+
+        Assert.That(request.code, Is.EqualTo(0));
+        Assert.That(request.stalled, Is.True);
+        Assert.That(request.error, Does.StartWith("no answer"));
+    }
+
+    [Test]
+    public void AFailureSaysWhatItWasWithoutTheAddress()
+    {
+        _listener.Close();
+        var request = SyncRequest.Post(_url + "builds?signature=secret", "k", "{}", 5000);
+        Finish(request);
+
+        Assert.That(request.code, Is.EqualTo(0));
+        Assert.That(request.error, Is.Not.Null.And.Not.Empty);
+        Assert.That(request.error, Does.Not.Contain("secret"));
+        Assert.That(request.stalled, Is.False);
+    }
+
     [Test]
     public void AFileThatIsNotThereIsCodeZero()
     {
-        var request = SyncRequest.Put(_url + "blob", Path.Combine(Path.GetTempPath(), "purr-sync-request-missing"), "application/gzip", 5000);
+        var request = SyncRequest.Put(_url + "blob", Path.Combine(Path.GetTempPath(), "purr-sync-request-missing"), "application/gzip", 5000, 5000);
         Finish(request);
 
         Assert.That(request.code, Is.EqualTo(0));
