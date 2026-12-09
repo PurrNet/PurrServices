@@ -145,7 +145,7 @@ namespace PurrNet.Services.Editor.Capture
                 BuildSceneCache.Describe(scene);
                 return;
             }
-            bool later = _sceneTime.Elapsed.TotalSeconds >= SceneBudgetSeconds;
+            bool later = !Application.isBatchMode && _sceneTime.Elapsed.TotalSeconds >= SceneBudgetSeconds;
             _sceneTime.Start();
             try
             {
