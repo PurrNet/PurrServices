@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The host of every PurrNet-hosted function on AWS Lambda (PurrNet Backend infra/, step 8). Lambda's .NET runtime runs
+    this executable (the function's handler is its assembly name); it loads the studio's Purr.Studio.dll and its
+    purr-hosting.json from the package and serves calls through PurrLambdaRuntime. The deployer puts this build in
+    every package beside the studio's assembly.
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RuntimeIdentifier>linux-arm64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <RootNamespace>PurrNet.Functions.LambdaHost</RootNamespace>
+    <AssemblyName>PurrNet.Functions.LambdaHost</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <!-- JIT, no Native AOT, no trimming: the studio's code is loaded by reflection (review finding 18). -->
+    <PublishAot>false</PublishAot>
+    <PublishTrimmed>false</PublishTrimmed>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PurrNet.Functions.Hosted\PurrNet.Functions.Hosted.csproj" />
+  </ItemGroup>
+
+</Project>

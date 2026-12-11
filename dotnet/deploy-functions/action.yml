@@ -1,0 +1,50 @@
+name: Deploy PurrNet functions
+description: >
+  Tells PurrNet Backend which functions (C#, TypeScript or JavaScript) exist and where they run, after your own step
+  deployed them. Authenticates with GitHub's OIDC token: no PurrNet key is stored in GitHub. The project must trust
+  this repository and ref first.
+inputs:
+  project-id:
+    description: The PurrNet project id.
+    required: true
+  scope:
+    description: The scope to deploy to (production, editor, ...).
+    default: production
+  endpoint-url:
+    description: Where the functions answer, https (e.g. https://my-game-functions.fly.dev/purr).
+    required: true
+  signing-key-id:
+    description: The signing key the backend signs calls with (fk_...). Its secret is in the endpoint's PURR_FUNCTION_KEYS.
+    required: true
+  functions-project:
+    description: C# only, for the default manifest-command. The functions' .csproj, relative to the repository.
+    default: Functions/Functions.csproj
+  manifest-command:
+    description: >
+      How to write the function list to the file named by $PURR_MANIFEST. Default: the C# one. TypeScript or
+      JavaScript: `node src/main.ts --purr-manifest "$PURR_MANIFEST"` (after npm ci).
+    default: dotnet run --project "$PURR_FUNCTIONS_PROJECT" -c Release -- --purr-manifest "$PURR_MANIFEST"
+  backend-url:
+    description: PurrNet Backend.
+    default: https://backend.purrnet.dev
+runs:
+  using: composite
+  steps:
+    - name: List the functions
+      shell: bash
+      # Through the environment, never pasted into the script: an input is text, not code to splice.
+      env:
+        PURR_MANIFEST: ${{ runner.temp }}/purr-functions.json
+        PURR_FUNCTIONS_PROJECT: ${{ inputs.functions-project }}
+        PURR_MANIFEST_COMMAND: ${{ inputs.manifest-command }}
+      run: bash -c "$PURR_MANIFEST_COMMAND"
+    - name: Deploy to PurrNet Backend
+      shell: bash
+      env:
+        PURR_BACKEND_URL: ${{ inputs.backend-url }}
+        PURR_PROJECT_ID: ${{ inputs.project-id }}
+        PURR_SCOPE: ${{ inputs.scope }}
+        PURR_ENDPOINT_URL: ${{ inputs.endpoint-url }}
+        PURR_SIGNING_KEY_ID: ${{ inputs.signing-key-id }}
+        PURR_MANIFEST: ${{ runner.temp }}/purr-functions.json
+      run: node "${{ github.action_path }}/deploy.mjs"

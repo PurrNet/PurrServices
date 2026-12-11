@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>MyGame.Functions</RootNamespace>
+  </PropertyGroup>
+
+  <!-- The game's shared code: the same files Unity compiles (one copy, no DLL to sync). -->
+  <ItemGroup>
+    <Compile Include="../Assets/Shared/**/*.cs" LinkBase="Shared" />
+  </ItemGroup>
+
+  <!-- PurrNet.Functions: from source while this template sits next to it in PurrServices; the NuGet package otherwise. -->
+  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)../../PurrNet.Functions/PurrNet.Functions.csproj')">
+    <ProjectReference Include="../../PurrNet.Functions/PurrNet.Functions.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="!Exists('$(MSBuildThisFileDirectory)../../PurrNet.Functions/PurrNet.Functions.csproj')">
+    <PackageReference Include="PurrNet.Functions" Version="0.1.0" />
+  </ItemGroup>
+
+</Project>

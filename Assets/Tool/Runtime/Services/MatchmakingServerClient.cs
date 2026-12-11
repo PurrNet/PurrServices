@@ -15,7 +15,28 @@ namespace PurrNet.Services
         const string BasePath = "/api/matchmaking/server";
         readonly ServiceHttp _http;
 
+        /// <summary>
+        /// A client for the server at <paramref name="serverUrl"/>: a self-hosted one, or any other than the project's.
+        /// For the project's own server, <see cref="ForProject"/> needs only the secret key.
+        /// </summary>
         public MatchmakingServerClient(string serverUrl, string secretApiKey, string scope = "production", string compatibility = "default")
+            : this(serverUrl, secretApiKey, scope, compatibility, null)
+        {
+        }
+
+        /// <summary>
+        /// The usual way on a game server: only the project's secret key. The address is the project's server, the same
+        /// one the game's <c>PurrServices</c> matches players on (in Unity <see cref="PurrServicesSettings.serverUrl"/>, so
+        /// a project pointed at its own server reaches it; in plain .NET PurrNet's, <see cref="ServiceDefaults.ServerUrl"/>).
+        /// </summary>
+        /// <param name="secretApiKey">The project's secret key (<c>sk_...</c>), supplied at runtime.</param>
+        /// <param name="scope">The environment scope the matches are in.</param>
+        /// <param name="compatibility">The lobby compatibility the matches were made for.</param>
+        /// <param name="transport">How requests reach the network; null for the default (see <see cref="ServiceHttp"/>).</param>
+        public static MatchmakingServerClient ForProject(string secretApiKey, string scope = "production", string compatibility = "default", IServiceTransport transport = null) =>
+            new MatchmakingServerClient(ServiceDefaults.projectServerUrl, secretApiKey, scope, compatibility, transport);
+
+        MatchmakingServerClient(string serverUrl, string secretApiKey, string scope, string compatibility, IServiceTransport transport)
         {
             if (!Uri.TryCreate(serverUrl, UriKind.Absolute, out var uri) || (uri.Scheme != "https" && uri.Scheme != "http"))
                 throw new ArgumentException("A valid HTTP(S) service URL is required", nameof(serverUrl));
@@ -23,7 +44,7 @@ namespace PurrNet.Services
                 throw new ArgumentException("A project secret key is required; public and user keys cannot allocate or rate matches", nameof(secretApiKey));
             if (string.IsNullOrWhiteSpace(scope)) throw new ArgumentException("Scope is required", nameof(scope));
             if (string.IsNullOrWhiteSpace(compatibility)) throw new ArgumentException("Compatibility is required", nameof(compatibility));
-            _http = new ServiceHttp(() => serverUrl, () => secretApiKey, () => scope, () => compatibility, () => null, () => null);
+            _http = new ServiceHttp(() => serverUrl, () => secretApiKey, () => scope, () => compatibility, () => null, () => null, transport);
         }
 
         /// <summary>Transport injection for trusted server integrations and contract tests.</summary>

@@ -35,6 +35,10 @@
 ExportedObj/
 .consulo/
 *.csproj
+# ...except the hand-written plain .NET build of the server client (dotnet/README.md), and its build output.
+!dotnet/**/*.csproj
+dotnet/**/bin/
+dotnet/**/obj/
 *.unityproj
 *.sln
 *.suo

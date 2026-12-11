@@ -40,7 +40,7 @@ namespace PurrNet.Services
                 if (string.IsNullOrEmpty(displayName))
                     displayName = SteamFriends.GetPersonaName();
 
-                return await PurrServices.instance.auth.LoginWithSteamAsync(ticket.hex, displayName);
+                return await PurrServices.auth.LoginWithSteamAsync(ticket.hex, displayName);
             }
             finally
             {

@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PurrNet.Functions\PurrNet.Functions.csproj" />
+    <ProjectReference Include="..\PurrNet.Functions.Builder\PurrNet.Functions.Builder.csproj" />
+  </ItemGroup>
+
+  <!-- The builder's fixed reference set, next to the tests as it is next to the builder. -->
+  <Target Name="CopyBuilderReferenceSet" AfterTargets="Build">
+    <ItemGroup>
+      <BuilderReferenceSet Include="$(MSBuildThisFileDirectory)../PurrNet.Functions.Builder/bin/$(Configuration)/net8.0/refs/*.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(BuilderReferenceSet)" DestinationFolder="$(OutDir)refs" SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>

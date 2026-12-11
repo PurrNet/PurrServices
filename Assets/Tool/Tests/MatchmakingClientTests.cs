@@ -192,12 +192,13 @@ namespace PurrNet.Services.Tests
             original.timeoutSeconds = 9;
             var captured = original.CaptureContext();
             session = "second-session"; scope = "second-scope"; apiKey = "second-key"; compatibility = "second-build";
-            using var request = UnityWebRequest.Get("https://example.test");
+            var request = new ServiceRequest { method = "GET", url = "https://example.test" };
             typeof(ServiceHttp).GetMethod("SetHeaders", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(captured, new object[] { request });
-            Assert.AreEqual("Bearer first-key", request.GetRequestHeader("Authorization"));
-            Assert.AreEqual("first-session", request.GetRequestHeader("X-Player-Session"));
-            Assert.AreEqual("first-scope", request.GetRequestHeader("X-Purr-Scope"));
-            Assert.AreEqual("first-build", request.GetRequestHeader("X-Purr-Lobby-Compatibility"));
+            string Header(string name) => request.headers.Find(h => h.Key == name).Value;
+            Assert.AreEqual("Bearer first-key", Header("Authorization"));
+            Assert.AreEqual("first-session", Header("X-Player-Session"));
+            Assert.AreEqual("first-scope", Header("X-Purr-Scope"));
+            Assert.AreEqual("first-build", Header("X-Purr-Lobby-Compatibility"));
             Assert.AreEqual(9, captured.timeoutSeconds);
         }
 
@@ -223,7 +224,9 @@ namespace PurrNet.Services.Tests
         {
             var response = ParseResponse(200, true, "{\"connection\":{\"serverPort\":\"private-admission-token\"}}");
             Assert.IsFalse(response.success);
-            Assert.AreEqual("The service returned an invalid response.", response.error);
+            Assert.AreEqual(ClientErrors.InvalidResponse, response.errorCode);
+            StringAssert.StartsWith("The service answered (HTTP 200) with something this client could not read.", response.error);
+            StringAssert.DoesNotContain("private-admission-token", response.error);
             Assert.IsNull(response.data);
         }
 
@@ -236,7 +239,8 @@ namespace PurrNet.Services.Tests
         {
             var response = ParseResponse(503, false, body);
             Assert.IsFalse(response.success);
-            Assert.AreEqual("Service request failed (HTTP 503).", response.error);
+            StringAssert.StartsWith("The service is unavailable right now (HTTP 503, without a reason)", response.error);
+            StringAssert.DoesNotContain("private-admission-token", response.error);
             Assert.AreEqual(503, response.statusCode);
         }
 

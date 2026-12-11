@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The builder of PurrNet-hosted functions (PurrNet Backend docs/CLOUD_CODE_PHASE2_SECURITY_REVIEW.md, finding 2):
+    compiles a studio's [PurrFunction] source with Roslyn, fixed options and a fixed reference set (refs/, built with
+    it: .NET's reference assemblies, the hosted PurrNet.Functions, PurrNet.Services.Server, Newtonsoft.Json). Never a
+    package restore, never an analyzer or generator, never a load of what it built. Runs in its own Lambda function
+    with no network (step 8).
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <RootNamespace>PurrNet.Functions.Builder</RootNamespace>
+    <AssemblyName>PurrNet.Functions.Builder</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <!-- Its package carries everything it uses: no restore where it runs. -->
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <PurrRefPackVersion>8.0.6</PurrRefPackVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Pinned: a new compiler is a deliberate change, recorded with each build (BuildResult.versions). -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.12.0" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <!-- The .NET reference assemblies studio code compiles against, pinned: the same set whichever SDK builds this
+         (the SDK's own targeting pack follows the SDK's version). -->
+    <PackageDownload Include="Microsoft.NETCore.App.Ref" Version="[$(PurrRefPackVersion)]" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Built first, never referenced: its PurrNet.Functions.dll goes into refs/ only, for studio code to compile against. -->
+    <ProjectReference Include="..\PurrNet.Functions.Hosted\PurrNet.Functions.Hosted.csproj" ReferenceOutputAssembly="false" Private="false" />
+  </ItemGroup>
+
+  <!-- The fixed reference set: what studio code compiles against, and nothing else. -->
+  <Target Name="CopyReferenceSet" AfterTargets="Build">
+    <PropertyGroup>
+      <PurrRefPack>$([MSBuild]::EnsureTrailingSlash('$(NuGetPackageRoot)'))microsoft.netcore.app.ref/$(PurrRefPackVersion)/ref/net8.0</PurrRefPack>
+      <PurrHostedOut>$(MSBuildThisFileDirectory)../PurrNet.Functions.Hosted/bin/$(Configuration)/net8.0</PurrHostedOut>
+    </PropertyGroup>
+    <ItemGroup>
+      <PurrReferenceSet Include="$(PurrRefPack)/*.dll" />
+      <PurrReferenceSet Include="$(PurrHostedOut)/PurrNet.Functions.dll;$(PurrHostedOut)/PurrNet.Services.Server.dll;$(OutDir)Newtonsoft.Json.dll" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(PurrRefPack)/System.Runtime.dll')" Text="No .NET reference pack at $(PurrRefPack)" />
+    <Error Condition="!Exists('$(PurrHostedOut)/PurrNet.Functions.dll')" Text="PurrNet.Functions.Hosted is not built at $(PurrHostedOut)" />
+    <Copy SourceFiles="@(PurrReferenceSet)" DestinationFolder="$(OutDir)refs" SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>

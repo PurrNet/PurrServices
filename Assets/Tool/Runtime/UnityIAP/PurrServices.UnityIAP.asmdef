@@ -1,0 +1,25 @@
+{
+    "name": "PurrServices.UnityIAP",
+    "rootNamespace": "PurrNet.Services",
+    "references": [
+        "GUID:1de6d4b8537cdd546bff9f1e4c45a4c8",
+        "Unity.Purchasing"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "PURR_SERVICES_UNITY_IAP"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.unity.purchasing",
+            "expression": "5.0.0",
+            "define": "PURR_SERVICES_UNITY_IAP"
+        }
+    ],
+    "noEngineReferences": false
+}

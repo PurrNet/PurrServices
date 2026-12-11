@@ -22,7 +22,7 @@ integration.
 
 ## Player client
 
-`PurrServices.instance.matchmaking` uses the linked project's public key,
+`PurrServices.matchmaking` uses the linked project's public key,
 current player session, scope and game compatibility, just like lobbies.
 
 ### Regions
@@ -55,8 +55,7 @@ using System.Collections.Generic;
 using System.Threading;
 using PurrNet.Services;
 
-var services = PurrServices.instance;
-var matchmaking = services.matchmaking.CaptureSession();
+var matchmaking = PurrServices.matchmaking.CaptureSession();
 var request = new MatchmakingTicketRequest
 {
     queueId = "ranked-doubles",
@@ -164,8 +163,8 @@ starting gameplay.
 it only in a trusted runtime, using a secret supplied by your server environment:
 
 ```csharp
-var server = new MatchmakingServerClient(
-    serviceUrl,
+// The project's server (PurrServicesSettings.serverUrl); new MatchmakingServerClient(url, key, ...) for another.
+var server = MatchmakingServerClient.ForProject(
     Environment.GetEnvironmentVariable("PURR_MATCHMAKING_SECRET"),
     scope: "production",
     compatibility: gameBuild);

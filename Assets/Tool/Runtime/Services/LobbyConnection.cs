@@ -64,7 +64,7 @@ namespace PurrNet.Services
             _sessionToken = sessionToken;
             _playerToken = playerToken;
 
-            PurrServices.instance.RegisterConnection(this);
+            PurrServices.component.RegisterConnection(this);
             Connect();
         }
 
@@ -300,7 +300,7 @@ namespace PurrNet.Services
             }
 
             _state = LobbyConnectionState.Disconnected;
-            PurrServices.instance.UnregisterConnection(this);
+            PurrServices.component.UnregisterConnection(this);
         }
 
         internal void Tick()

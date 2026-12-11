@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The builder function on AWS Lambda (PurrNet Backend infra/, step 8; review finding 2): compiles a deploy's source
+    with PurrBuilder and answers the assembly and its manifest, or the problems. No network, no permissions, one
+    project per execution environment (tenant isolation): all set by the infrastructure, not here. It never loads
+    what it built.
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RuntimeIdentifier>linux-arm64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <RootNamespace>PurrNet.Functions.BuilderHost</RootNamespace>
+    <AssemblyName>PurrNet.Functions.BuilderHost</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <PublishAot>false</PublishAot>
+    <PublishTrimmed>false</PublishTrimmed>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PurrNet.Functions.Builder\PurrNet.Functions.Builder.csproj" />
+  </ItemGroup>
+
+  <!-- The builder's fixed reference set travels with it: nothing is restored where it runs. -->
+  <Target Name="CopyBuilderReferenceSet" AfterTargets="Build;Publish">
+    <ItemGroup>
+      <BuilderReferenceSet Include="$(MSBuildThisFileDirectory)../PurrNet.Functions.Builder/bin/$(Configuration)/net8.0/refs/*.dll" />
+    </ItemGroup>
+    <Error Condition="'@(BuilderReferenceSet)' == ''" Text="PurrNet.Functions.Builder's refs/ is not built" />
+    <Copy SourceFiles="@(BuilderReferenceSet)" DestinationFolder="$(OutDir)refs" SkipUnchangedFiles="true" />
+    <Copy Condition="'$(PublishDir)' != ''" SourceFiles="@(BuilderReferenceSet)" DestinationFolder="$(PublishDir)refs" SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>

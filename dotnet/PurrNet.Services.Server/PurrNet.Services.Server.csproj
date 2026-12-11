@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    PurrServices' trusted-server client (PlayerServerClient) for plain .NET: a dedicated server outside Unity, a
+    studio's backend, or a cloud code function (PurrNet Backend docs/CLOUD_CODE_DESIGN.md). Built from the Unity
+    package's own source files, never a copy: the same models, the same calls, the same answers. Requests go through
+    HttpClientTransport (Runtime/Http) instead of UnityWebRequest; nothing here needs Unity's main thread.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <!-- What Unity compiles: a shared file must not use anything newer. -->
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <RootNamespace>PurrNet.Services</RootNamespace>
+    <AssemblyName>PurrNet.Services.Server</AssemblyName>
+    <PackageId>PurrNet.Services.Server</PackageId>
+    <Version>0.1.0</Version>
+    <Description>PurrNet Backend's trusted-server client for .NET: player data, files, stats, inventory, entities, friends and purchases with the project's secret key or a cloud code call grant.</Description>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- Doc comments that name Unity-only types (PurrServices.instance...) are fine here. -->
+    <!-- Missing doc comments are the Unity package's business (Unity does not report them); CS0649 is a JSON-filled field. -->
+    <NoWarn>$(NoWarn);CS1574;CS1580;CS1584;CS1581;CS1591;CS1573;CS0649;CS0419</NoWarn>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <Runtime>../../Assets/Tool/Runtime</Runtime>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="$(Runtime)/Http/**/*.cs" />
+    <Compile Include="$(Runtime)/Models/**/*.cs" />
+    <!-- Not the lobby (its WebSocket connection is Unity's): a server client has no lobby. -->
+    <Compile Include="$(Runtime)/Services/*.cs" Exclude="$(Runtime)/Services/LobbyConnection.cs;$(Runtime)/Services/LobbyService.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The version Unity's com.unity.nuget.newtonsoft-json ships. -->
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+  </ItemGroup>
+
+</Project>
