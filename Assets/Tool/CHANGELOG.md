@@ -1,3 +1,10 @@
+# [1.4.0](https://github.com/PurrNet/PurrServices/compare/v1.3.9...v1.4.0) (2026-12-11)
+
+
+### Features
+
+* PurrNet Backend client ([6206132](https://github.com/PurrNet/PurrServices/commit/6206132709dface4182b2343844df7e34e2f202c))
+
 # [1.4.0-beta.1](https://github.com/PurrNet/PurrServices/compare/v1.3.9...v1.4.0-beta.1) (2026-12-11)
 
 
