@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    PurrNet Backend cloud code in C#: an ASP.NET Core endpoint that checks the backend's signature, runs the
+    [PurrFunction] methods games call, and hands each the caller's id and a client acting for them
+    (PurrNet Backend docs/CLOUD_CODE_DESIGN.md). Hosted by the studio (phase 1): Fly, Azure, any HTTPS host.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <RootNamespace>PurrNet.Functions</RootNamespace>
+    <AssemblyName>PurrNet.Functions</AssemblyName>
+    <PackageId>PurrNet.Functions</PackageId>
+    <Version>0.1.0</Version>
+    <Description>Cloud code functions for PurrNet Backend in C#: signature checks, [PurrFunction] methods, a client acting for the calling player.</Description>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The functions' API and call rules are the Unity package's own files (a studio's functions compile in the editor
+         against them), never a copy; only the ASP.NET endpoint and the hosting's runtime live here. -->
+    <Compile Include="../../Assets/Tool/Functions/*.cs" Link="Shared/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PurrNet.Services.Server\PurrNet.Services.Server.csproj" />
+  </ItemGroup>
+
+</Project>

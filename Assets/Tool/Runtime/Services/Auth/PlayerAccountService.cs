@@ -1,0 +1,91 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace PurrNet.Services
+{
+    /// <summary>
+    /// What the app stores require a game with accounts to offer its players, and what a player may
+    /// ask for under data protection law: deleting the account, and getting a copy of the data.
+    /// </summary>
+    public interface IPlayerAccountClient
+    {
+        /// <summary>
+        /// Deletes the signed-in player's account and everything saved for them, for good. Put a
+        /// button for this inside the game: Apple and Google Play both require that a player can
+        /// start deleting their account from within the app, guest accounts included.
+        /// On success the player is signed out. <see cref="PlayerDeleteResult.retained"/> says how
+        /// many items were kept and why, which only happens when the project's access policy names
+        /// a reason (a legal duty, security, fraud prevention).
+        /// </summary>
+        Task<HttpResult<PlayerDeleteResult>> DeleteAsync(CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// A copy of what is saved for the signed-in player, in one machine-readable document: for
+        /// showing the player their data or handing it over on request. Files are listed with where
+        /// to download them (<see cref="PlayerFilesService.DownloadAsync"/> by name).
+        /// </summary>
+        Task<HttpResult<PlayerDataExport>> ExportAsync(CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// A one-time ticket that proves this player to the game's server: send it, with
+        /// <see cref="PurrServices.playerId"/>, over the game's own connection, and the server checks it with
+        /// <see cref="PlayerServerClient.VerifyTicketAsync"/>. Never send the session itself to a server: it opens
+        /// the whole account. A ticket works once, for <see cref="PlayerDataLimits.TicketLifetimeSeconds"/> seconds,
+        /// so ask for it right before connecting. A player holds at most <see cref="PlayerDataLimits.MaxTicketsPerPlayer"/>
+        /// unused ones (<see cref="PlayerDataErrors.TicketLimit"/>).
+        /// </summary>
+        Task<HttpResult<ServerTicket>> GetServerTicketAsync(CancellationToken cancellationToken = default);
+    }
+
+    public sealed class PlayerAccountService : IPlayerAccountClient
+    {
+        const string PlayerPath = "/api/player";
+        readonly ServiceHttp _http;
+        readonly Action _signOut;
+
+        /// <param name="signOut">Called once the account is gone, to forget the session that no longer exists.</param>
+        public PlayerAccountService(ServiceHttp http, Action signOut = null)
+        {
+            _http = http ?? throw new ArgumentNullException(nameof(http));
+            _signOut = signOut;
+        }
+
+        /// <summary>
+        /// Set by <see cref="PurrServices"/>: signs out only the session the deletion was sent with, so a player who
+        /// signed in to another account while it ran stays signed in.
+        /// </summary>
+        internal Action<string> signOutSession;
+
+        public async Task<HttpResult<PlayerDeleteResult>> DeleteAsync(CancellationToken cancellationToken = default)
+        {
+            var session = _http.sessionToken;
+            var result = await _http.DeleteAsync<PlayerDeleteResult>(PlayerPath, cancellationToken: cancellationToken);
+            if (result.success)
+            {
+                if (signOutSession != null) signOutSession(session);
+                else _signOut?.Invoke();
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// Changes the signed-in player's display name (1-64 characters; control characters are removed), the name
+        /// leaderboards and friends show from the player's next stats or leaderboard request. Only a backend that signs
+        /// players in itself (a standalone backend) owns the name: with PurrNet sign-in the service answers 501 and the
+        /// name is the PurrNet account's.
+        /// </summary>
+        public Task<HttpResult<PlayerExportProfile>> SetDisplayNameAsync(string displayName, CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(displayName) || displayName.Length > 64)
+                throw new ArgumentException("A display name is 1-64 characters", nameof(displayName));
+            return _http.PatchAsync<PlayerExportProfile>(PlayerPath, new System.Collections.Generic.Dictionary<string, string> { ["displayName"] = displayName }, cancellationToken);
+        }
+
+        public Task<HttpResult<PlayerDataExport>> ExportAsync(CancellationToken cancellationToken = default) =>
+            _http.GetAsync<PlayerDataExport>(PlayerPath + "/export", cancellationToken);
+
+        public Task<HttpResult<ServerTicket>> GetServerTicketAsync(CancellationToken cancellationToken = default) =>
+            _http.PostAsync<ServerTicket>(PlayerPath + "/ticket", null, cancellationToken);
+    }
+}

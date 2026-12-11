@@ -1,0 +1,53 @@
+# On every push to main: test, deploy the functions to Fly, then tell PurrNet Backend about them.
+# Needs, once:
+#   - repository variables PURR_PROJECT_ID, PURR_SIGNING_KEY_ID (fk_...), PURR_ENDPOINT_URL (https://<app>.fly.dev/purr)
+#   - repository secret FLY_API_TOKEN (fly tokens create deploy)
+#   - the endpoint's secret PURR_FUNCTION_KEYS on Fly (fly secrets set PURR_FUNCTION_KEYS=fk_...=fks_...)
+#   - the project trusting this repository and ref (PUT /api/admin/functions/github with the admin key, or the dashboard)
+# No PurrNet key is stored here: the deploy proves itself with GitHub's OIDC token.
+name: Deploy functions
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-functions
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Shared code builds as Unity would
+        run: dotnet build Shared.Check
+
+      - name: Test
+        run: dotnet test Functions.Tests
+
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+
+      - name: Deploy the endpoint
+        run: flyctl deploy --config Functions/fly.toml --remote-only
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+
+      # Until the Action has its own repository, point this at where it lives (PurrServices dotnet/deploy-functions).
+      - uses: PurrNet/deploy-functions@v1
+        with:
+          project-id: ${{ vars.PURR_PROJECT_ID }}
+          scope: production
+          endpoint-url: ${{ vars.PURR_ENDPOINT_URL }}
+          signing-key-id: ${{ vars.PURR_SIGNING_KEY_ID }}
+          functions-project: Functions/Functions.csproj

@@ -1,7 +1,7 @@
 {
     "name": "PurrServices.Matchmaking.Tests",
     "rootNamespace": "PurrNet.Services.Tests",
-    "references": ["PurrServices.Runtime", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
+    "references": ["PurrServices.Runtime", "PurrServices.Editor", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
     "includePlatforms": ["Editor"],
     "excludePlatforms": [],
     "allowUnsafeCode": false,

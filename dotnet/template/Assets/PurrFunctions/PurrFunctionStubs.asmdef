@@ -1,0 +1,17 @@
+{
+    "name": "MyGame.PurrFunctions",
+    "rootNamespace": "PurrNet.Services",
+    "references": [
+        "MyGame.Shared",
+        "PurrServices.Runtime"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

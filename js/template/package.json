@@ -1,0 +1,20 @@
+{
+  "name": "my-game-functions",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "start": "node src/main.ts",
+    "test": "node --test test/*.test.ts",
+    "check": "tsc --noEmit",
+    "manifest": "node src/main.ts --purr-manifest functions.json",
+    "stubs": "node src/main.ts --purr-stubs"
+  },
+  "dependencies": {
+    "@purrnet/functions": "file:../functions"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "~5.9.3"
+  }
+}

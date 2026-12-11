@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    PurrNet.Functions as PurrNet's hosting runs it (PurrNet Backend docs/CLOUD_CODE_DESIGN.md, phase 2): the same
+    source files and assembly name, without the ASP.NET endpoint (PurrFunctionsEndpoint.cs), so a hosted package needs
+    nothing but the .NET runtime. A studio's [PurrFunction] code compiles against either build alike. Served by
+    PurrHosted and PurrLambdaRuntime.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <RootNamespace>PurrNet.Functions</RootNamespace>
+    <AssemblyName>PurrNet.Functions</AssemblyName>
+    <!-- The same version as PurrNet.Functions.csproj: studio code built against one runs against the other. -->
+    <Version>0.1.0</Version>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../PurrNet.Functions/*.cs" Exclude="../PurrNet.Functions/PurrFunctionsEndpoint.cs" />
+    <Compile Include="../../Assets/Tool/Functions/*.cs" Link="Shared/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PurrNet.Services.Server\PurrNet.Services.Server.csproj" />
+  </ItemGroup>
+
+</Project>
