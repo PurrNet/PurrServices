@@ -1,3 +1,10 @@
+# [1.4.0-beta.3](https://github.com/PurrNet/PurrServices/compare/v1.4.0-beta.2...v1.4.0-beta.3) (2026-12-14)
+
+
+### Features
+
+* the editor tells your linked project which PurrNet packages it uses ([35d2872](https://github.com/PurrNet/PurrServices/commit/35d2872e3fb7d8a5aee1c3bb91a11f6fe4c378b9))
+
 # [1.4.0-beta.2](https://github.com/PurrNet/PurrServices/compare/v1.4.0-beta.1...v1.4.0-beta.2) (2026-12-14)
 
 
