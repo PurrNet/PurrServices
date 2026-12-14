@@ -1,3 +1,10 @@
+# [1.4.0-beta.2](https://github.com/PurrNet/PurrServices/compare/v1.4.0-beta.1...v1.4.0-beta.2) (2026-12-14)
+
+
+### Features
+
+* let a second copy on the same PC keep its own saved sign-in ([6cf240d](https://github.com/PurrNet/PurrServices/commit/6cf240d1e055b66dfb3421e2e989eef5fd002a77))
+
 # [1.4.0-beta.1](https://github.com/PurrNet/PurrServices/compare/v1.3.9...v1.4.0-beta.1) (2026-12-11)
 
 
