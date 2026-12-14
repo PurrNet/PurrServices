@@ -1,5 +1,6 @@
 using PurrNet.Utils;
 using UnityEngine;
+using UnityEngine.Scripting;
 
 namespace PurrNet.Services
 {
@@ -147,6 +148,43 @@ namespace PurrNet.Services
                 throw new System.ArgumentException("A scope is 1-64 characters: letters, digits, '.', '_' and '-', starting with a letter or digit", nameof(scope));
             _scopeForThisRun = scope;
             PurrServices.ReloadSettingsIfRunning();
+        }
+
+        /// <summary>The name given to <see cref="SeparateSavedSession"/>, or null: the session every copy on this device shares.</summary>
+        internal static string savedSessionName { get; private set; }
+
+        static bool _savedSessionLocked;
+
+        /// <summary>PurrServices is starting and reads the saved session: which one it is stays the same for the rest of this run.</summary>
+        internal static void LockSavedSession() => _savedSessionLocked = true;
+
+        /// <summary>
+        /// Gives this run its own saved sign-in. Every copy of a game on one PC shares one, so a second copy that signs in
+        /// as another player would replace or delete the first one's; with a name it neither reads nor writes it, and the
+        /// same name finds the same session next time. Kept in memory only, so call it on every start, before
+        /// PurrServices is first used: from a <c>RuntimeInitializeOnLoadMethod</c> with
+        /// <see cref="RuntimeInitializeLoadType.AfterAssembliesLoaded"/>. The device id stays this PC's: sign in with another one to
+        /// be another player.
+        /// </summary>
+        /// <returns>False when PurrServices has already started in this run, even if it was destroyed since: nothing changes.</returns>
+        // PurrLobby finds this by name, to keep working with PurrServices versions that don't have it.
+        [Preserve]
+        public static bool SeparateSavedSession(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+                throw new System.ArgumentException("A name is required.", nameof(name));
+            if (_savedSessionLocked)
+                return false;
+            savedSessionName = name;
+            return true;
+        }
+
+        // The editor can keep statics from one play session to the next.
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetSavedSession()
+        {
+            savedSessionName = null;
+            _savedSessionLocked = false;
         }
 
         static bool IsScopeName(string scope)

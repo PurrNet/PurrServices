@@ -261,6 +261,8 @@ namespace PurrNet.Services
 
         void InitializeServices()
         {
+            PurrServicesSettings.LockSavedSession();
+
             _http = new ServiceHttp(
                 () => _serverUrl,
                 () => _apiKey,
