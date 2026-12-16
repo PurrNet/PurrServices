@@ -46,6 +46,8 @@ namespace PurrNet.Services
         public event Action<LobbyPlayer> onPlayerJoined;
         public event Action<string, string> onPlayerLeft;
         public event Action<bool> onJoinableChanged;
+        /// <summary>The lobby's game started, stopped or failed. Join it when <c>isRunning</c>.</summary>
+        public event Action<LobbyGame> onGameChanged;
         public event Action<Dictionary<string, string>> onMetadataUpdated;
         public event Action<string, Dictionary<string, string>> onPlayerMetadataUpdated;
 
@@ -166,6 +168,10 @@ namespace PurrNet.Services
                     ApplyJoinableChanged(WsMessageParser.Parse<WsJoinableChangedMessage>(json));
                     break;
 
+                case "game_changed":
+                    ApplyGameChanged(WsMessageParser.Parse<WsGameChangedMessage>(json));
+                    break;
+
                 case "metadata_updated":
                     ApplyMetadataUpdated(WsMessageParser.Parse<WsMetadataUpdatedMessage>(json));
                     break;
@@ -249,6 +255,16 @@ namespace PurrNet.Services
             snap.lobby.revision = msg.revision;
             currentSnapshot = snap;
             onJoinableChanged?.Invoke(msg.joinable);
+            onSnapshot?.Invoke(currentSnapshot);
+        }
+
+        void ApplyGameChanged(WsGameChangedMessage msg)
+        {
+            var snap = currentSnapshot;
+            snap.game = msg.game;
+            snap.lobby.revision = msg.revision;
+            currentSnapshot = snap;
+            onGameChanged?.Invoke(msg.game);
             onSnapshot?.Invoke(currentSnapshot);
         }
 
