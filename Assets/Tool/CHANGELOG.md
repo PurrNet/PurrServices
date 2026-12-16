@@ -1,3 +1,10 @@
+# [1.4.0-beta.5](https://github.com/PurrNet/PurrServices/compare/v1.4.0-beta.4...v1.4.0-beta.5) (2026-12-16)
+
+
+### Features
+
+* let a cloud function call services outside PurrNet (ctx.http) ([b9bcafc](https://github.com/PurrNet/PurrServices/commit/b9bcafcda8aaaae0b43b4d3c5453e897b7a9607a))
+
 # [1.4.0-beta.4](https://github.com/PurrNet/PurrServices/compare/v1.4.0-beta.3...v1.4.0-beta.4) (2026-12-16)
 
 
