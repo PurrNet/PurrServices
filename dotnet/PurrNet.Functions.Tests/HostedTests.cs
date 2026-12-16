@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Http;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading;
@@ -56,6 +57,7 @@ public static class HostedFunctions
 
     /// <summary>The context of the last call, kept by the test only: to look at it after its call ended.</summary>
     public static FunctionContext kept;
+    public static HttpClient keptHttp;
 
     [PurrFunction("keep")]
     public static int Keep(FunctionContext ctx)
@@ -76,6 +78,23 @@ public static class HostedFunctions
         catch (OperationCanceledException)
         {
             return "cancelled";
+        }
+    }
+
+    /// <summary>Asks an outside service, as a function that starts game servers does: its answer, or why there was none.</summary>
+    [PurrFunction("askProvider", callers = FunctionCallers.Servers)]
+    public static async Task<string> AskProvider(FunctionContext ctx, string url)
+    {
+        kept = ctx;
+        keptHttp = ctx.http;
+        ctx.http.DefaultRequestHeaders.Add("X-Provider-Token", "provider_token");
+        try
+        {
+            return await ctx.http.GetStringAsync(url, ctx.cancellationToken);
+        }
+        catch (HttpRequestException error)
+        {
+            return "no answer: " + error;
         }
     }
 
@@ -290,6 +309,52 @@ public class HostedTests
         Assert.Equal("save_failed", (string)answer["error"]);
         Assert.Single(proxy.connects);
         Assert.Empty(proxy.requests);
+    }
+
+    [Fact]
+    public async Task An_outside_service_is_reached_only_through_the_proxy_and_the_client_ends_with_its_call()
+    {
+        using var proxy = new FakeProxy();
+        var h = new Hosted(proxy.port);
+        var answer = await h.RunAsync(Hosted.Call("askProvider", "http://api.provider.example:443/servers", caller: "server", egress: "et_the_calls_token"));
+        Assert.Contains("private.level", (string)answer["result"]);
+        // By name: hosted code has no DNS, the proxy resolves it.
+        var connect = Assert.Single(proxy.connects);
+        Assert.StartsWith("CONNECT api.provider.example:443 HTTP/1.1", connect);
+        Assert.Contains("Proxy-Authorization: Bearer et_the_calls_token", connect);
+        // Neither the egress token nor the call's grant reaches the service.
+        var request = Assert.Single(proxy.requests);
+        Assert.StartsWith("GET /servers", request);
+        Assert.Contains("X-Provider-Token: provider_token", request);
+        Assert.DoesNotContain("et_the_calls_token", request);
+        Assert.DoesNotContain("fg_payload", request);
+        Assert.Throws<InvalidOperationException>(() => HostedFunctions.kept.http);
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => HostedFunctions.keptHttp.GetAsync("http://api.provider.example:443/"));
+        Assert.Single(proxy.connects);
+    }
+
+    [Fact]
+    public async Task A_host_that_is_not_allowed_says_which_and_what_to_do()
+    {
+        using var proxy = new FakeProxy(status: 403);
+        var answer = await new Hosted(proxy.port).RunAsync(Hosted.Call("askProvider", "https://api.provider.example/servers", caller: "server"));
+        var why = (string)answer["result"];
+        Assert.Contains("api.provider.example:443", why);
+        Assert.Contains("allowed hosts", why);
+        Assert.Empty(proxy.requests);
+        Assert.DoesNotContain("et_token", why);
+    }
+
+    [Fact]
+    public void Each_call_has_its_own_outside_client_so_one_calls_headers_never_reach_another()
+    {
+        var ctx = FunctionContext.ForTest(null, caller: FunctionCaller.Server);
+        Assert.Same(ctx.http, ctx.http);
+        ctx.http.DefaultRequestHeaders.Add("X-Provider-Token", "provider_token");
+        Assert.Empty(FunctionContext.ForTest(null, caller: FunctionCaller.Server).http.DefaultRequestHeaders);
+        // A test gives its own.
+        using var fake = new HttpClient();
+        Assert.Same(fake, FunctionContext.ForTest(null, caller: FunctionCaller.Server, http: fake).http);
     }
 
     [Fact]

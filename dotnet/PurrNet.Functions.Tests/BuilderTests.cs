@@ -91,6 +91,16 @@ namespace Studio
     }
 
     [Fact]
+    public void A_function_that_calls_an_outside_service_builds()
+    {
+        var result = BuildFunction("public static class A { [PurrFunction(\"a\", callers = FunctionCallers.Servers)] public static async System.Threading.Tasks.Task<string> F(FunctionContext ctx) { " +
+            "using var request = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Post, \"https://api.provider.example/servers\"); " +
+            "request.Headers.Add(\"Authorization\", ctx.secrets[\"PROVIDER_TOKEN\"]); " +
+            "using var answer = await ctx.http.SendAsync(request, ctx.cancellationToken); return await answer.Content.ReadAsStringAsync(); } }");
+        Assert.True(result.ok, string.Join("\n", result.problems.Select(p => p.code + " " + p.message)));
+    }
+
+    [Fact]
     public void The_same_source_builds_the_same_bytes_and_says_what_built_it()
     {
         var first = Build(("Rewards.cs", Rewards), ("Helpers.cs", Helpers));

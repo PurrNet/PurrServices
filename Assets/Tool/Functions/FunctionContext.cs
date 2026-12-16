@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text.RegularExpressions;
 using System.Threading;
 using Newtonsoft.Json.Linq;
@@ -20,14 +21,17 @@ namespace PurrNet.Functions
         readonly Dictionary<string, string> _secrets;
         readonly Func<IServiceTransport> _transport;
         IServiceTransport _madeTransport;
+        readonly Func<HttpClient> _makeHttp;
+        HttpClient _http;
         readonly Action<FunctionContext, string> _onLog;
         readonly FunctionLog _log = new FunctionLog();
         volatile bool _ended;
 
         internal FunctionContext(string functionName, string callId, FunctionCaller caller, string projectId, string scope, string playerId, string backendUrl,
             string grant, CancellationToken cancellationToken, Dictionary<string, string> secrets = null, Func<IServiceTransport> transport = null,
-            Action<FunctionContext, string> onLog = null)
+            Action<FunctionContext, string> onLog = null, Func<HttpClient> http = null)
         {
+            _makeHttp = http;
             this.functionName = functionName;
             this.callId = callId;
             this.caller = caller;
@@ -53,6 +57,8 @@ namespace PurrNet.Functions
             try { _cancel.Cancel(); } catch (AggregateException) { }
             (_madeTransport as IDisposable)?.Dispose();
             _madeTransport = null;
+            _http?.Dispose();
+            _http = null;
             _backend = null;
             _secrets.Clear();
         }
@@ -86,10 +92,11 @@ namespace PurrNet.Functions
         /// <paramref name="schedule"/>: as a scheduled run (the caller is then a server, for no player).
         /// <paramref name="event"/>: as a rule's call about that event (<see cref="FunctionEvent.ForTest"/>; the caller is
         /// then a server, for the event's player), from the rule <paramref name="rule"/> ("test" when left out).
+        /// <paramref name="http"/>: what <see cref="http"/> answers, such as a client over a fake handler.
         /// </remarks>
         public static FunctionContext ForTest(string playerId, PlayerServerClient backend = null, string scope = "editor", string functionName = "test",
             FunctionCaller caller = FunctionCaller.Player, string schedule = null, FunctionEvent @event = null, string rule = null,
-            IDictionary<string, string> secrets = null)
+            IDictionary<string, string> secrets = null, HttpClient http = null)
         {
             // A scheduled run is a server calling, for no player; a rule's call is a server calling, for the event's player.
             var scheduled = schedule != null;
@@ -99,6 +106,7 @@ namespace PurrNet.Functions
                 scheduled ? null : fromRule ? @event.playerId : playerId, null, null, CancellationToken.None,
                 secrets == null ? null : new Dictionary<string, string>(secrets, StringComparer.Ordinal));
             context._backend = backend;
+            context._http = http;
             context.schedule = schedule;
             if (fromRule)
             {
@@ -173,6 +181,25 @@ namespace PurrNet.Functions
                     throw new InvalidOperationException("The backend sent no address of its own (PURR_BACKEND_PUBLIC_URL is not set there), so this call cannot reach it");
                 if (_transport != null && _madeTransport == null) _madeTransport = _transport();
                 return _backend = PlayerServerClient.ForFunctionCall(backendUrl, _grant, scope, _madeTransport);
+            }
+        }
+
+        /// <summary>The longest one request through <see cref="http"/> may take: a call is never longer (15 s).</summary>
+        internal static readonly TimeSpan HttpTimeout = TimeSpan.FromSeconds(15);
+
+        /// <summary>
+        /// For services outside PurrNet, such as a game server provider's API: an <see cref="HttpClient"/> for this call,
+        /// closed with it. Pass <see cref="cancellationToken"/> to each request. Hosted by PurrNet it reaches only https
+        /// addresses on the scope's allowed hosts (the dashboard's Cloud code page), and only from a function whose
+        /// <c>callers</c> are <see cref="FunctionCallers.Servers"/>; on a studio's own host, anything that host can. It
+        /// follows no redirects and carries nothing of the backend's.
+        /// </summary>
+        public HttpClient http
+        {
+            get
+            {
+                if (_ended) throw new InvalidOperationException("This call has ended: its HTTP client is closed with it");
+                return _http ??= _makeHttp != null ? _makeHttp() : new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { Timeout = HttpTimeout };
             }
         }
 

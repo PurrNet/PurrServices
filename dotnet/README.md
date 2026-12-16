@@ -79,7 +79,11 @@ await server.Functions.CallAsync("rewardMatch", new MatchResult { won = true }, 
   camelCase fields and properties (attribute arguments too: `timeoutMs = 3000`), PascalCase types and methods.
   `ctx.Log(line)` writes to the call's log (200 lines and 16 KB a call, then one line saying the rest was cut; on a
   studio's own host it goes to the host's logger, `ctx.logs` reads it back in a test). `ctx.secrets` holds the scope's
-  secrets for a hosted call (none on a studio's own host). Its `cancellationToken` is cancelled once the backend stops
+  secrets for a hosted call (none on a studio's own host). `ctx.http` is an `HttpClient` for services outside PurrNet (a
+  game server provider's API): hosted by PurrNet it reaches only https addresses on the scope's allowed hosts (the
+  dashboard's Cloud code page), and only from a function with `callers = FunctionCallers.Servers`; a refused host's error
+  says so. It follows no redirects, gives up after 15 s and is closed with the call. `ForTest(..., http: client)` gives a
+  test its own. The context's `cancellationToken` is cancelled once the backend stops
   waiting for the answer (the call's `timeoutMs`, which the backend sends with it): pass it to every wait, since a
   hosted call that spins on is ended only at its version's Lambda timeout and is billed until then. When the call
   returns its `cancellationToken` is cancelled, its `backend` client closed and its secrets cleared.

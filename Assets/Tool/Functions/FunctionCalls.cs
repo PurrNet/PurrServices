@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
 using System.Reflection;
 using System.Text;
 using System.Threading;
@@ -46,6 +47,8 @@ namespace PurrNet.Functions
     {
         /// <summary>The transport for a call's backend client, from its <c>egress</c> token; null: the default transport.</summary>
         public Func<string, IServiceTransport> transport { get; set; }
+        /// <summary>The client for <see cref="FunctionContext.http"/>, from the call's <c>egress</c> token; null: a plain one.</summary>
+        public Func<string, HttpClient> http { get; set; }
         /// <summary>Each line a function logs, as it logs it (the ASP.NET host's own logger).</summary>
         public Action<FunctionContext, string> onLog { get; set; }
     }
@@ -166,9 +169,11 @@ namespace PurrNet.Functions
 
             var egress = Text(call["egress"]);
             var transport = _host.transport;
+            var http = _host.http;
             var ctx = new FunctionContext(name, callId, caller, Text(call["projectId"]), Text(call["scope"]), Text(call["playerId"]),
                 Text(call["backendUrl"]), Text(call["grant"]), budget.Token,
-                SecretsOf(call["secrets"]), transport == null ? null : () => transport(egress), _host.onLog)
+                SecretsOf(call["secrets"]), transport == null ? null : () => transport(egress), _host.onLog,
+                http == null ? null : () => http(egress))
             {
                 schedule = schedule,
                 @event = @event,
