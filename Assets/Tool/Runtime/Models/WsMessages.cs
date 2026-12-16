@@ -114,6 +114,19 @@ namespace PurrNet.Services
     }
 
     [Serializable]
+    public struct WsGameChangedMessage
+    {
+        [JsonProperty("type")]
+        public string type;
+
+        [JsonProperty("game")]
+        public LobbyGame game;
+
+        [JsonProperty("revision")]
+        public int revision;
+    }
+
+    [Serializable]
     public struct WsMetadataUpdatedMessage
     {
         [JsonProperty("type")]

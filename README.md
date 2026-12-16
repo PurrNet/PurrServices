@@ -82,7 +82,14 @@ var list = await PurrServices.lobbies.ListAsync();
 
 // Join by code
 var joined = await PurrServices.lobbies.JoinByCodeAsync("ABC123");
+
+// Everyone in the lobby: join the game when the host starts it
+connection.onGameChanged += game => { if (game.isRunning) Join(game.join.address); };
+
+// The host: start it
+await PurrServices.lobbies.StartGameAsync(lobbyId);
 ```
+   `connection` is the lobby's `LobbyConnection`. A player who joins late finds the game in `currentSnapshot.game`.
 
 4. **Save player data and files** (PurrNet Backend; the same sign-in, nothing else to set up):
 ```csharp
