@@ -1,3 +1,10 @@
+# [1.4.0-beta.4](https://github.com/PurrNet/PurrServices/compare/v1.4.0-beta.3...v1.4.0-beta.4) (2026-12-16)
+
+
+### Features
+
+* start and stop a lobby's game, and hear how to join it ([bed6e8d](https://github.com/PurrNet/PurrServices/commit/bed6e8d0d6dd2be5ca64d48259431cf80d9f2487))
+
 # [1.4.0-beta.3](https://github.com/PurrNet/PurrServices/compare/v1.4.0-beta.2...v1.4.0-beta.3) (2026-12-14)
 
 
