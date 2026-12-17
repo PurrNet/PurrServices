@@ -1,3 +1,10 @@
+# [1.4.0-beta.6](https://github.com/PurrNet/PurrServices/compare/v1.4.0-beta.5...v1.4.0-beta.6) (2026-12-17)
+
+
+### Bug Fixes
+
+* build sync no longer loses a scene when play mode is still exiting ([f660af8](https://github.com/PurrNet/PurrServices/commit/f660af8367608f2a05f9c54efff9f41f3c79cfd0))
+
 # [1.4.0-beta.5](https://github.com/PurrNet/PurrServices/compare/v1.4.0-beta.4...v1.4.0-beta.5) (2026-12-16)
 
 
