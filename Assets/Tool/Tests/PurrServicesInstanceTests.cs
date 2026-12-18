@@ -49,6 +49,32 @@ namespace PurrNet.Services.Tests
             Assert.AreEqual(0, AllAlive().Length, "leaving Play Mode should destroy the services object");
         }
 
+        // The Edit Mode tests below would pass outside Play Mode anyway (nothing is made there): this one quits in Play Mode.
+        [UnityTest, Explicit("Enters Play Mode, which runs the open scene")]
+        public IEnumerator AskingWhileTheGameQuitsInPlayModeMakesNoNewObject()
+        {
+            yield return new EnterPlayMode();
+            try
+            {
+                PurrServices services = PurrServices.instance;
+                Assert.IsTrue(services, "the services should exist in Play Mode");
+
+                // What the game's quit does: the quitting event, then Unity destroying the object.
+                Invoke("OnApplicationQuitting");
+                Object.DestroyImmediate(services.gameObject);
+
+                Assert.IsFalse(PurrServices.instance, "if (PurrServices.instance) while quitting should be false");
+                Assert.IsNull(PurrServices.auth);
+                Assert.IsNull(PurrServices.instance.lobbies);
+                Assert.AreEqual(0, AllAlive().Length, "no services object should be made while the game quits");
+            }
+            finally
+            {
+                Invoke("ResetStatics");
+            }
+            yield return new ExitPlayMode();
+        }
+
         [Test]
         public void AskingWhileTheGameQuitsMakesNoNewObject()
         {
@@ -62,6 +88,22 @@ namespace PurrNet.Services.Tests
             Assert.IsFalse(PurrServices.isBackendStandalone);
             Assert.IsNull(PurrServices.activePlayerToken);
             Assert.AreEqual(0, AllAlive().Length, "no services object should be made while the game quits");
+        }
+
+        [Test]
+        public void AskingOutsidePlayModeMakesNoObject()
+        {
+            // Outside Play Mode Unity runs no Awake, so an object made here would have no services (auth null) and would
+            // sit hidden in the open scene. Editor code reads nulls and false instead, and nothing is made.
+            Assert.DoesNotThrow(() =>
+            {
+                Assert.IsFalse(PurrServices.instance, "if (PurrServices.instance) outside Play Mode should be false");
+                Assert.IsNull(PurrServices.auth);
+                Assert.IsNull(PurrServices.instance.lobbies);
+                Assert.IsFalse(PurrServices.isConfigured);
+                Assert.IsFalse(PurrServices.isAuthenticated);
+            });
+            Assert.AreEqual(0, AllAlive().Length, "no services object should be made outside Play Mode");
         }
 
         [Test]

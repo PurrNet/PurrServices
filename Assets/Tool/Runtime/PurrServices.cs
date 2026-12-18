@@ -30,6 +30,10 @@ namespace PurrNet.Services
         /// services then, and a new object made in the middle of the teardown would only leak. Code that may run while
         /// quitting (OnDestroy, OnApplicationQuit) checks for null. <c>instance</c> itself is never null.
         /// </para>
+        /// <para>
+        /// The same outside Play Mode (an editor script, OnValidate, an [ExecuteAlways] component): there are no
+        /// services there, and nothing is made. Check <c>Application.isPlaying</c> first.
+        /// </para>
         /// </summary>
         public static PurrServicesInstance instance
         {
@@ -42,15 +46,17 @@ namespace PurrNet.Services
 
         /// <summary>
         /// The component itself, made if there is none yet (as <see cref="instance"/> always did). Null while the
-        /// game quits.
+        /// game quits and outside Play Mode.
         /// </summary>
         internal static PurrServices component => EnsureInstance();
 
-        // The live services object, made if there is none. While the game quits: the object if it is still alive,
-        // else a real null (never a destroyed object), so the members below can use ?. on it safely.
+        // The live services object, made if there is none. While the game quits, and outside Play Mode (editor code,
+        // OnValidate, an [ExecuteAlways] component): the object if it is still alive, else a real null (never a
+        // destroyed object), so the members below can use ?. on it safely. Outside Play Mode Unity runs no Awake, so an
+        // object made there would have no services and would sit hidden in the open scene.
         static PurrServices EnsureInstance()
         {
-            if (_quitting)
+            if (_quitting || !Application.isPlaying)
                 return _instance ? _instance : null;
 
             if (_instance)
@@ -63,14 +69,8 @@ namespace PurrNet.Services
                 return _instance;
             }
 
-            // DontSave would keep Unity from destroying the object when Play Mode ends: one leaked per Play session.
-            // It is only for an object made outside Play Mode, where it keeps the object out of the saved scene.
-            var host = new GameObject("[PurrServices]")
-            {
-                hideFlags = Application.isPlaying
-                    ? HideFlags.HideInHierarchy
-                    : HideFlags.HideInHierarchy | HideFlags.DontSave
-            };
+            // Not DontSave: that would keep Unity from destroying the object when Play Mode ends.
+            var host = new GameObject("[PurrServices]") { hideFlags = HideFlags.HideInHierarchy };
             _instance = host.AddComponent<PurrServices>();
             return _instance;
         }
