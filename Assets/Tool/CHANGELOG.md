@@ -1,3 +1,10 @@
+# [1.4.0-beta.7](https://github.com/PurrNet/PurrServices/compare/v1.4.0-beta.6...v1.4.0-beta.7) (2026-12-18)
+
+
+### Bug Fixes
+
+* asking for the services while the game quits makes no new object ([9f96f54](https://github.com/PurrNet/PurrServices/commit/9f96f5478e3571512a8964e3b3767d35163703e2))
+
 # [1.4.0-beta.6](https://github.com/PurrNet/PurrServices/compare/v1.4.0-beta.5...v1.4.0-beta.6) (2026-12-17)
 
 
