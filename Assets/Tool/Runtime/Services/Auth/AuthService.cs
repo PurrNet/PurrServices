@@ -282,7 +282,12 @@ namespace PurrNet.Services
         {
             // Disconnect all lobby connections before clearing the session (they run on the main sign-in only)
             if (_isMain)
-                PurrServices.component.DisconnectAllConnections();
+            {
+                // Null while the game quits: the services are gone, and their connections with them.
+                var services = PurrServices.component;
+                if (services)
+                    services.DisconnectAllConnections();
+            }
             ClearSession();
             onLoggedOut?.Invoke();
         }

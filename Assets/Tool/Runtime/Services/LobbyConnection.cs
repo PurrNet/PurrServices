@@ -66,7 +66,11 @@ namespace PurrNet.Services
             _sessionToken = sessionToken;
             _playerToken = playerToken;
 
-            PurrServices.component.RegisterConnection(this);
+            // Null while the game quits: nothing would keep the connection going, so it is not opened.
+            var services = PurrServices.component;
+            if (!services)
+                return;
+            services.RegisterConnection(this);
             Connect();
         }
 
@@ -316,7 +320,10 @@ namespace PurrNet.Services
             }
 
             _state = LobbyConnectionState.Disconnected;
-            PurrServices.component.UnregisterConnection(this);
+            // Null while the game quits: the services are gone, and with them the list this was on.
+            var services = PurrServices.component;
+            if (services)
+                services.UnregisterConnection(this);
         }
 
         internal void Tick()
