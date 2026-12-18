@@ -55,9 +55,13 @@ namespace PurrNet.Services
                 return _instance;
             }
 
+            // DontSave would keep Unity from destroying the object when Play Mode ends: one leaked per Play session.
+            // It is only for an object made outside Play Mode, where it keeps the object out of the saved scene.
             var host = new GameObject("[PurrServices]")
             {
-                hideFlags = HideFlags.HideInHierarchy | HideFlags.DontSave
+                hideFlags = Application.isPlaying
+                    ? HideFlags.HideInHierarchy
+                    : HideFlags.HideInHierarchy | HideFlags.DontSave
             };
             _instance = host.AddComponent<PurrServices>();
             return _instance;
