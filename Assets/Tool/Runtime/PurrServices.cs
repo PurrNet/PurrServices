@@ -25,12 +25,20 @@ namespace PurrNet.Services
         /// Both work; the static form is shorter. Converts to the <see cref="PurrServices"/> component itself where
         /// one is needed.
         /// <para>
-        /// Null once the game has started quitting, and so is every static member (<c>PurrServices.auth</c> too):
-        /// Unity is destroying the services then, and a new object made in the middle of the teardown would only leak.
-        /// Code that may run while quitting (OnDestroy, OnApplicationQuit) checks for null.
+        /// Once the game has started quitting, every service here and on the type is null (<c>PurrServices.auth</c>,
+        /// <c>PurrServices.instance.auth</c>) and <c>if (PurrServices.instance)</c> is false: Unity is destroying the
+        /// services then, and a new object made in the middle of the teardown would only leak. Code that may run while
+        /// quitting (OnDestroy, OnApplicationQuit) checks for null. <c>instance</c> itself is never null.
         /// </para>
         /// </summary>
-        public static PurrServicesInstance instance => EnsureInstance() ? PurrServicesInstance.shared : null;
+        public static PurrServicesInstance instance
+        {
+            get
+            {
+                EnsureInstance();
+                return PurrServicesInstance.shared;
+            }
+        }
 
         /// <summary>
         /// The component itself, made if there is none yet (as <see cref="instance"/> always did). Null while the
