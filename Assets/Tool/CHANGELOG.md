@@ -1,3 +1,10 @@
+# [1.4.0-beta.8](https://github.com/PurrNet/PurrServices/compare/v1.4.0-beta.7...v1.4.0-beta.8) (2026-12-18)
+
+
+### Bug Fixes
+
+* leaving Play Mode no longer leaves a PurrServices object behind ([85bc20c](https://github.com/PurrNet/PurrServices/commit/85bc20cd49095e6ff758c72a34207ac8c31a473e))
+
 # [1.4.0-beta.7](https://github.com/PurrNet/PurrServices/compare/v1.4.0-beta.6...v1.4.0-beta.7) (2026-12-18)
 
 
