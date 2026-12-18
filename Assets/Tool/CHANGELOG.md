@@ -1,3 +1,10 @@
+# [1.4.0-beta.9](https://github.com/PurrNet/PurrServices/compare/v1.4.0-beta.8...v1.4.0-beta.9) (2026-12-18)
+
+
+### Bug Fixes
+
+* PurrServices.instance is never null, also while the game quits ([9620731](https://github.com/PurrNet/PurrServices/commit/962073112fb6e523325d33525d8428057c02d5b3))
+
 # [1.4.0-beta.8](https://github.com/PurrNet/PurrServices/compare/v1.4.0-beta.7...v1.4.0-beta.8) (2026-12-18)
 
 
