@@ -1,7 +1,9 @@
+using System.Collections;
 using System.Linq;
 using System.Reflection;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.TestTools;
 
 namespace PurrNet.Services.Tests
 {
@@ -30,6 +32,21 @@ namespace PurrNet.Services.Tests
             Invoke("ResetStatics");
             foreach (var services in AllAlive())
                 Object.DestroyImmediate(services.gameObject);
+        }
+
+        // Explicit: entering Play Mode runs the open scene's game (sign-ins, saves), which a test run must not do unasked
+        // in someone's project. Run it by name.
+        [UnityTest, Explicit("Enters Play Mode, which runs the open scene")]
+        public IEnumerator LeavingPlayModeLeavesNoServicesObjectBehind()
+        {
+            yield return new EnterPlayMode();
+            Assert.IsTrue(PurrServices.instance, "the services should exist in Play Mode");
+            Assert.IsNotNull(PurrServices.auth, "the services should be set up in Play Mode");
+
+            yield return new ExitPlayMode();
+
+            // A leftover keeps its sessions and connections in the Editor, and one more piles up every Play session.
+            Assert.AreEqual(0, AllAlive().Length, "leaving Play Mode should destroy the services object");
         }
 
         [Test]
