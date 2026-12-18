@@ -54,13 +54,29 @@ namespace PurrNet.Services.Tests
         {
             Invoke("OnApplicationQuitting");
 
-            Assert.IsTrue(PurrServices.instance == null, "PurrServices.instance while quitting should be null");
+            Assert.IsFalse(PurrServices.instance, "if (PurrServices.instance) while quitting should be false");
             Assert.IsNull(PurrServices.auth, "PurrServices.auth while quitting should be null");
             Assert.IsNull(PurrServices.lobbies, "PurrServices.lobbies while quitting should be null");
             Assert.IsFalse(PurrServices.isAuthenticated);
             Assert.IsFalse(PurrServices.isConfigured);
             Assert.IsFalse(PurrServices.isBackendStandalone);
             Assert.IsNull(PurrServices.activePlayerToken);
+            Assert.AreEqual(0, AllAlive().Length, "no services object should be made while the game quits");
+        }
+
+        [Test]
+        public void ReadingThroughInstanceWhileTheGameQuitsGivesNullsNotAnException()
+        {
+            Invoke("OnApplicationQuitting");
+
+            // PurrServices.instance.x is the form downstream code uses (PurrLobby's IsConfigured among them), and an
+            // OnDestroy may run it while the game quits: it reads null or false there, as the static members do.
+            Assert.DoesNotThrow(() =>
+            {
+                Assert.IsFalse(PurrServices.instance.isConfigured);
+                Assert.IsNull(PurrServices.instance.auth);
+                Assert.IsNull(PurrServices.instance.lobbies);
+            });
             Assert.AreEqual(0, AllAlive().Length, "no services object should be made while the game quits");
         }
     }
