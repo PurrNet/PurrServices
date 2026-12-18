@@ -1,3 +1,10 @@
+# [1.4.0-beta.10](https://github.com/PurrNet/PurrServices/compare/v1.4.0-beta.9...v1.4.0-beta.10) (2026-12-18)
+
+
+### Bug Fixes
+
+* asking for the services outside Play Mode makes no broken object ([f1a49d5](https://github.com/PurrNet/PurrServices/commit/f1a49d5cce3860c3c4bf1fd9ae0b99b7d491bb27))
+
 # [1.4.0-beta.9](https://github.com/PurrNet/PurrServices/compare/v1.4.0-beta.8...v1.4.0-beta.9) (2026-12-18)
 
 
