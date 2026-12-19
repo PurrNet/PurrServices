@@ -418,7 +418,7 @@ namespace PurrNet.Services.Editor.Capture
 
             var group = BuildPipeline.GetBuildTargetGroup(summary.platform);
             var named = NamedBuildTarget.FromBuildTargetGroup(group);
-            string netcode = PurrNet.Utils.PurrMetadata.version;
+            string netcode = global::PurrNet.Utils.PurrMetadata.version;
             var package = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(BuildSync).Assembly);
             var manifest = new PartJson().BeginObject()
                 .Prop("format", "purrbuild").Prop("version", 7)

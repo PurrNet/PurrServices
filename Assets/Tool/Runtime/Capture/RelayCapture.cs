@@ -228,7 +228,7 @@ namespace PurrNet.Services.Capture
                 .Prop("gameVersion", Application.version)
                 .Prop("unityVersion", Application.unityVersion)
                 .Prop("platform", Application.platform.ToString())
-                .Prop("netcode", PurrNet.Utils.PurrMetadata.version)
+                .Prop("netcode", global::PurrNet.Utils.PurrMetadata.version)
                 .Prop("input", CaptureInput.Backend)
                 .EndObject();
 

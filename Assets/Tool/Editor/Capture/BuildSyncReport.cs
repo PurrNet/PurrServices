@@ -179,7 +179,7 @@ namespace PurrNet.Services.Editor.Capture
                 string json = new PartJson().BeginObject()
                     .Prop("kind", "build_sync").Prop("stage", stage).Prop("error", error).Prop("build", build)
                     .Key("versions").BeginObject()
-                    .Prop("purrnet", PurrNet.Utils.PurrMetadata.version)
+                    .Prop("purrnet", global::PurrNet.Utils.PurrMetadata.version)
                     .Prop("purrservices", package != null ? package.version : "")
                     .Prop("unity", Application.unityVersion)
                     .Prop("platform", EditorUserBuildSettings.activeBuildTarget.ToString())
