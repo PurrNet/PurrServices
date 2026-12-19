@@ -17,12 +17,23 @@ namespace PurrNet.Services
         string _lobbyCompatibility;
 
         static PurrServices _instance;
+        static bool _quitting;
         bool _initialized;
 
         /// <summary>
         /// The same services as the static members (<c>PurrServices.instance.auth</c> is <c>PurrServices.auth</c>).
         /// Both work; the static form is shorter. Converts to the <see cref="PurrServices"/> component itself where
         /// one is needed.
+        /// <para>
+        /// Once the game has started quitting, every service here and on the type is null (<c>PurrServices.auth</c>,
+        /// <c>PurrServices.instance.auth</c>) and <c>if (PurrServices.instance)</c> is false: Unity is destroying the
+        /// services then, and a new object made in the middle of the teardown would only leak. Code that may run while
+        /// quitting (OnDestroy, OnApplicationQuit) checks for null. <c>instance</c> itself is never null.
+        /// </para>
+        /// <para>
+        /// The same outside Play Mode (an editor script, OnValidate, an [ExecuteAlways] component): there are no
+        /// services there, and nothing is made. Check <c>Application.isPlaying</c> first.
+        /// </para>
         /// </summary>
         public static PurrServicesInstance instance
         {
@@ -33,11 +44,21 @@ namespace PurrNet.Services
             }
         }
 
-        /// <summary>The component itself, made if there is none yet (as <see cref="instance"/> always did).</summary>
+        /// <summary>
+        /// The component itself, made if there is none yet (as <see cref="instance"/> always did). Null while the
+        /// game quits and outside Play Mode.
+        /// </summary>
         internal static PurrServices component => EnsureInstance();
 
+        // The live services object, made if there is none. While the game quits, and outside Play Mode (editor code,
+        // OnValidate, an [ExecuteAlways] component): the object if it is still alive, else a real null (never a
+        // destroyed object), so the members below can use ?. on it safely. Outside Play Mode Unity runs no Awake, so an
+        // object made there would have no services and would sit hidden in the open scene.
         static PurrServices EnsureInstance()
         {
+            if (_quitting || !Application.isPlaying)
+                return _instance ? _instance : null;
+
             if (_instance)
                 return _instance;
 
@@ -48,10 +69,8 @@ namespace PurrNet.Services
                 return _instance;
             }
 
-            var host = new GameObject("[PurrServices]")
-            {
-                hideFlags = HideFlags.HideInHierarchy | HideFlags.DontSave
-            };
+            // Not DontSave: that would keep Unity from destroying the object when Play Mode ends.
+            var host = new GameObject("[PurrServices]") { hideFlags = HideFlags.HideInHierarchy };
             _instance = host.AddComponent<PurrServices>();
             return _instance;
         }
@@ -60,12 +79,20 @@ namespace PurrNet.Services
         static void ResetStatics()
         {
             _instance = null;
+            _quitting = false;
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Bootstrap()
         {
+            Application.quitting -= OnApplicationQuitting;
+            Application.quitting += OnApplicationQuitting;
             EnsureInstance();
+        }
+
+        static void OnApplicationQuitting()
+        {
+            _quitting = true;
         }
 
         ServiceHttp _http;
@@ -99,100 +126,105 @@ namespace PurrNet.Services
         // any of them can be the first call (before the first scene too). PurrServices.instance.x is the same as these.
 
         /// <summary>The player's sign-in (lobbies, matchmaking, and PurrNet Backend unless it is standalone).</summary>
-        public static AuthService auth => EnsureInstance()._auth;
+        public static AuthService auth => EnsureInstance()?._auth;
         /// <summary>
         /// The sign-in PurrNet Backend requests go with. Normally the same object as <see cref="auth"/> (one sign-in). With a
         /// standalone backend (<see cref="PurrServicesSettings.KeyBackendApiKey"/> set) it is a sign-in of its own: sign the
         /// player in here too, for example with the same device id.
         /// </summary>
-        public static AuthService backendAuth => EnsureInstance()._backendAuth;
+        public static AuthService backendAuth => EnsureInstance()?._backendAuth;
         /// <summary>True when the backend signs players in itself (<see cref="backendAuth"/> is not <see cref="auth"/>).</summary>
         public static bool isBackendStandalone
         {
             get
             {
                 var s = EnsureInstance();
-                return s._backendAuth != null && s._backendAuth != s._auth;
+                return s && s._backendAuth != null && s._backendAuth != s._auth;
             }
         }
         /// <summary>Lobbies: create, list, join, and their live connections.</summary>
-        public static LobbyService lobbies => EnsureInstance()._lobbies;
+        public static LobbyService lobbies => EnsureInstance()?._lobbies;
         /// <summary>Matchmaking tickets and matches.</summary>
-        public static MatchmakingService matchmaking => EnsureInstance()._matchmaking;
+        public static MatchmakingService matchmaking => EnsureInstance()?._matchmaking;
         /// <summary>The signed-in player's saved values, on PurrNet Backend.</summary>
-        public static PlayerDataService data => EnsureInstance()._data;
+        public static PlayerDataService data => EnsureInstance()?._data;
         /// <summary>The signed-in player's saved files, on PurrNet Backend.</summary>
-        public static PlayerFilesService files => EnsureInstance()._files;
+        public static PlayerFilesService files => EnsureInstance()?._files;
         /// <summary>Deleting the signed-in player's account, and a copy of their data.</summary>
-        public static PlayerAccountService account => EnsureInstance()._account;
+        public static PlayerAccountService account => EnsureInstance()?._account;
         /// <summary>The signed-in player's sign-in methods: add one, so they can sign in on another platform or the web.</summary>
-        public static PlayerLinksService links => EnsureInstance()._links;
+        public static PlayerLinksService links => EnsureInstance()?._links;
         /// <summary>Values shared by every game of your PurrNet account (news, a minimum version). Read-only for a game.</summary>
-        public static PublisherDataService publisher => EnsureInstance()._publisher;
+        public static PublisherDataService publisher => EnsureInstance()?._publisher;
         /// <summary>This game's shared values (event schedules, balance numbers, flags). Read-only for a game; its server writes them.</summary>
-        public static ProjectDataService projectData => EnsureInstance()._projectData;
+        public static ProjectDataService projectData => EnsureInstance()?._projectData;
         /// <summary>The signed-in player's stats, and the project's leaderboards, on PurrNet Backend.</summary>
-        public static PlayerStatsService stats => EnsureInstance()._stats;
+        public static PlayerStatsService stats => EnsureInstance()?._stats;
         /// <summary>The signed-in player's friends, follows and blocks, on PurrNet Backend.</summary>
-        public static PlayerFriendsService friends => EnsureInstance()._friends;
+        public static PlayerFriendsService friends => EnsureInstance()?._friends;
         /// <summary>Other players' public values and files (what they made <see cref="PlayerVisibility.Public"/>). Read-only.</summary>
-        public static PlayersService players => EnsureInstance()._players;
+        public static PlayersService players => EnsureInstance()?._players;
         /// <summary>
         /// The signed-in player's entities (characters, pets, save slots) and what each holds, on PurrNet Backend, and
         /// looking an id up. By default characters are read-only here: the game's server creates them.
         /// </summary>
-        public static PlayerEntitiesService entities => EnsureInstance()._entities;
+        public static PlayerEntitiesService entities => EnsureInstance()?._entities;
         /// <summary>
         /// The signed-in player's inventory (items and currencies) and the project's item catalog with its prices, on
         /// PurrNet Backend. A player buys and consumes; only the game's server grants.
         /// </summary>
-        public static PlayerInventoryService inventory => EnsureInstance()._inventory;
+        public static PlayerInventoryService inventory => EnsureInstance()?._inventory;
         /// <summary>
         /// The project's season calendar and the signed-in player's battle passes (progress, tiers, claims), on PurrNet
         /// Backend. The progress is a stat only the game's server writes.
         /// </summary>
-        public static PlayerSeasonsService seasons => EnsureInstance()._seasons;
+        public static PlayerSeasonsService seasons => EnsureInstance()?._seasons;
         /// <summary>
         /// The signed-in player's trade offers with other players, on PurrNet Backend: offer, list, accept, cancel and
         /// decline, by the rules the studio set in the item catalog.
         /// </summary>
-        public static PlayerTradesService trades => EnsureInstance()._trades;
+        public static PlayerTradesService trades => EnsureInstance()?._trades;
         /// <summary>
         /// The signed-in player's purchases with real money, on PurrNet Backend: what this platform can sell, buying through
         /// a payment provider (a store receipt redeemed, or a checkout), and their orders. The backend checks every payment
         /// with the store and grants the product's items once; the game never grants.
         /// </summary>
-        public static PlayerPurchasesService purchases => EnsureInstance()._purchases;
+        public static PlayerPurchasesService purchases => EnsureInstance()?._purchases;
         /// <summary>
         /// The studio's cloud code functions, called by the signed-in player on PurrNet Backend: the function runs on the
         /// studio's server, knows the caller from sign-in, and acts for them only.
         /// </summary>
-        public static FunctionsService functions => EnsureInstance()._functions;
+        public static FunctionsService functions => EnsureInstance()?._functions;
         /// <summary>Whether this project shares anonymous data with PurrNet; ask before recording.</summary>
-        public static DataSharingService dataSharing => EnsureInstance()._dataSharing;
+        public static DataSharingService dataSharing => EnsureInstance()?._dataSharing;
         public static bool isAuthenticated
         {
             get
             {
-                var a = EnsureInstance()._auth;
+                var a = EnsureInstance()?._auth;
                 return a != null && a.isAuthenticated;
             }
         }
-        public static string sessionToken => EnsureInstance()._auth?.sessionToken;
-        public static string playerId => EnsureInstance()._auth?.playerId;
-        public static string playerName => EnsureInstance()._auth?.displayName;
-        public static string serverUrl => EnsureInstance()._serverUrl;
-        public static string backendUrl => EnsureInstance()._backendUrl;
-        public static string environmentScope => EnsureInstance()._environmentScope;
-        public static string lobbyCompatibility => EnsureInstance()._lobbyCompatibility;
-        public static bool isConfigured => !string.IsNullOrWhiteSpace(EnsureInstance()._apiKey);
+        public static string sessionToken => EnsureInstance()?._auth?.sessionToken;
+        public static string playerId => EnsureInstance()?._auth?.playerId;
+        public static string playerName => EnsureInstance()?._auth?.displayName;
+        public static string serverUrl => EnsureInstance()?._serverUrl;
+        public static string backendUrl => EnsureInstance()?._backendUrl;
+        public static string environmentScope => EnsureInstance()?._environmentScope;
+        public static string lobbyCompatibility => EnsureInstance()?._lobbyCompatibility;
+        public static bool isConfigured => !string.IsNullOrWhiteSpace(EnsureInstance()?._apiKey);
 
         string _activePlayerToken;
 
         public static string activePlayerToken
         {
-            get => EnsureInstance()._activePlayerToken;
-            set => EnsureInstance()._activePlayerToken = value;
+            get => EnsureInstance()?._activePlayerToken;
+            set
+            {
+                var s = EnsureInstance();
+                if (s)
+                    s._activePlayerToken = value;
+            }
         }
 
         void Awake()
@@ -261,6 +293,8 @@ namespace PurrNet.Services
 
         void InitializeServices()
         {
+            PurrServicesSettings.LockSavedSession();
+
             _http = new ServiceHttp(
                 () => _serverUrl,
                 () => _apiKey,

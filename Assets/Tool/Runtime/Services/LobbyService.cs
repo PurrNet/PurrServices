@@ -229,6 +229,37 @@ namespace PurrNet.Services
             };
         }
 
+        /// <summary>
+        /// Starts the lobby's game (host only). Every member gets it in <see cref="LobbyConnection.onGameChanged"/>
+        /// and in the snapshot. Calling it again while a game is on returns that game; it never starts a second.
+        /// </summary>
+        public async Task<StartGameResult> StartGameAsync(string lobbyId)
+        {
+            var response = await _http.PostAsync<StartGameResponse>($"/api/lobby/{lobbyId}/game");
+
+            return new StartGameResult
+            {
+                success = response.success,
+                game = response.data.game,
+                started = response.data.started,
+                error = response.error
+            };
+        }
+
+        /// <summary>Stops the lobby's game (host only). One that was not running is a success with <c>alreadyStopped</c> set.</summary>
+        public async Task<StopGameResult> StopGameAsync(string lobbyId)
+        {
+            var response = await _http.DeleteAsync<StopGameResponse>($"/api/lobby/{lobbyId}/game");
+
+            return new StopGameResult
+            {
+                success = response.success,
+                game = response.data.game,
+                alreadyStopped = response.data.result == "already_stopped",
+                error = response.error
+            };
+        }
+
         public async Task<ServiceResult> SetJoinableAsync(string lobbyId, bool joinable)
         {
             var request = new SetJoinableRequest { joinable = joinable };

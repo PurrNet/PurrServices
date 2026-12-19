@@ -97,6 +97,13 @@ namespace PurrNet.Services.Editor
         public LobbyInfo[] lobbies;
     }
 
+    public class PackagesReportResponse
+    {
+        public System.Collections.Generic.Dictionary<string, string> saved;
+        public string engineVersion;
+        public string[] ignored;
+    }
+
     public static class PurrServicesAPI
     {
         const string BASE_URL = "https://purrnet.dev/api";
@@ -115,6 +122,15 @@ namespace PurrNet.Services.Editor
         public static async Task<Result<ProjectLobbiesResponse>> GetProjectLobbies(string apiKey, string projectId)
         {
             return await SendGet<ProjectLobbiesResponse>($"{BASE_URL}/projects/{projectId}/lobbies", apiKey);
+        }
+
+        /// <summary>Tells the project which PurrNet packages the game uses (<see cref="PackagesReport"/>).</summary>
+        public static async Task<Result<PackagesReportResponse>> ReportPackages(
+            string apiKey, string projectId, System.Collections.Generic.IReadOnlyDictionary<string, string> packages, string engineVersion)
+        {
+            var body = JsonConvert.SerializeObject(new { packages, engineVersion });
+            return await SendPost<PackagesReportResponse>(
+                $"{BASE_URL}/projects/{UnityWebRequest.EscapeURL(projectId)}/packages", apiKey, body, "PUT");
         }
 
         static async Task<Result<T>> SendGet<T>(string url, string apiKey)
@@ -139,11 +155,11 @@ namespace PurrNet.Services.Editor
             }
         }
 
-        static async Task<Result<T>> SendPost<T>(string url, string apiKey, string jsonBody)
+        static async Task<Result<T>> SendPost<T>(string url, string apiKey, string jsonBody, string method = "POST")
         {
             try
             {
-                var request = new UnityWebRequest(url, "POST");
+                var request = new UnityWebRequest(url, method);
                 request.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(jsonBody));
                 request.downloadHandler = new DownloadHandlerBuffer();
                 request.SetRequestHeader("Content-Type", "application/json");

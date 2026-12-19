@@ -2,32 +2,90 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using UnityEngine;
+#if UNITY_EDITOR_WIN
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+#endif
 
 namespace PurrNet.Services
 {
     public partial class AuthService
     {
         const string PREFS_SESSION_TOKEN = "PurrServices_SessionToken";
+        // Not a continuation of the one above, so a named session never has the key of an unnamed one, whatever its folder.
+        const string PREFS_NAMED_SESSION_TOKEN = "PurrServices_NamedSessionToken";
 
-        string PrefsKey
+        // Decided once: a request that finishes late, or a sign-in kept after PurrServices was destroyed, never writes to
+        // or deletes another session than the one this sign-in started with.
+        string PrefsKey { get; }
+
+        /// <param name="suffix">"" for the main sign-in, "_Backend" for the one of a standalone backend.</param>
+        /// <param name="copyName">The name given to <see cref="PurrServicesSettings.SeparateSavedSession"/>, or null.</param>
+        /// <param name="editorProject">The full path of the project in the Editor, null in builds.</param>
+        static string SessionKey(string suffix, string copyName, string editorProject)
         {
-            get
+            if (copyName == null)
             {
-                var key = PREFS_SESSION_TOKEN + _prefsSuffix;
-#if UNITY_EDITOR
-                var projectPath = Application.dataPath;
-                var folderName = System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(projectPath));
-                return key + "_" + folderName;
-#else
-                return key;
-#endif
+                // Only the folder's name: changing this would lose the sessions saved by earlier versions.
+                var key = PREFS_SESSION_TOKEN + suffix;
+                return editorProject != null ? key + "_" + System.IO.Path.GetFileName(editorProject) : key;
             }
+
+            // The dot ends the suffix and the length ends the name, so no two names and projects share a key. The whole
+            // path, because two clones of a project can be in folders with the same name.
+            var named = PREFS_NAMED_SESSION_TOKEN + suffix + "." + copyName.Length + "." + copyName;
+            return editorProject != null ? named + "_" + editorProject : named;
         }
+
+        static string EditorProject()
+        {
+#if UNITY_EDITOR
+            var project = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(Application.dataPath));
+#if UNITY_EDITOR_WIN
+            // Unnamed keys keep the spelling they always had.
+            if (PurrServicesSettings.savedSessionName != null)
+                project = PathOnDisk(project);
+#endif
+            return project;
+#else
+            return null;
+#endif
+        }
+
+#if UNITY_EDITOR_WIN
+        /// <summary>
+        /// The folder's path as Windows itself spells it, so one folder opened with another casing is still one project.
+        /// Casing isn't just ignored: folders can be case sensitive, where "Test" and "test" are two.
+        /// The path as given when Windows can't tell.
+        /// </summary>
+        static string PathOnDisk(string folder)
+        {
+            const uint shareAll = 7, openExisting = 3, backupSemantics = 0x02000000; // the last one is needed to open a folder
+            using var handle = CreateFileW(folder, 0, shareAll, IntPtr.Zero, openExisting, backupSemantics, IntPtr.Zero);
+            if (handle.IsInvalid)
+                return folder;
+
+            var path = new System.Text.StringBuilder(32768);
+            var length = GetFinalPathNameByHandleW(handle, path, (uint)path.Capacity, 0);
+            if (length == 0 || length >= path.Capacity)
+                return folder;
+
+            const string unc = @"\\?\UNC\", local = @"\\?\";
+            var found = path.ToString();
+            return found.StartsWith(unc, StringComparison.Ordinal) ? @"\\" + found.Substring(unc.Length)
+                : found.StartsWith(local, StringComparison.Ordinal) ? found.Substring(local.Length) : found;
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        static extern uint GetFinalPathNameByHandleW(SafeFileHandle file, System.Text.StringBuilder path, uint length, uint flags);
+#endif
 
         readonly ServiceHttp _http;
         // The sign-in of a standalone PurrNet Backend (PurrServices.backendAuth) keeps its session under its own key and
         // is not the session lobbies and PurrNet's own services use.
-        readonly string _prefsSuffix;
         readonly bool _isMain;
 
         string _sessionToken;
@@ -56,7 +114,7 @@ namespace PurrNet.Services
         {
             _http = http;
             _isMain = standaloneSuffix == null;
-            _prefsSuffix = _isMain ? "" : "_" + standaloneSuffix;
+            PrefsKey = SessionKey(_isMain ? "" : "_" + standaloneSuffix, PurrServicesSettings.savedSessionName, EditorProject());
             _sessionToken = PlayerPrefs.GetString(PrefsKey, null);
         }
 
@@ -224,7 +282,12 @@ namespace PurrNet.Services
         {
             // Disconnect all lobby connections before clearing the session (they run on the main sign-in only)
             if (_isMain)
-                PurrServices.component.DisconnectAllConnections();
+            {
+                // Null while the game quits: the services are gone, and their connections with them.
+                var services = PurrServices.component;
+                if (services)
+                    services.DisconnectAllConnections();
+            }
             ClearSession();
             onLoggedOut?.Invoke();
         }

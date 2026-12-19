@@ -46,6 +46,8 @@ namespace PurrNet.Services
         public event Action<LobbyPlayer> onPlayerJoined;
         public event Action<string, string> onPlayerLeft;
         public event Action<bool> onJoinableChanged;
+        /// <summary>The lobby's game started, stopped or failed. Join it when <c>isRunning</c>.</summary>
+        public event Action<LobbyGame> onGameChanged;
         public event Action<Dictionary<string, string>> onMetadataUpdated;
         public event Action<string, Dictionary<string, string>> onPlayerMetadataUpdated;
 
@@ -64,7 +66,11 @@ namespace PurrNet.Services
             _sessionToken = sessionToken;
             _playerToken = playerToken;
 
-            PurrServices.component.RegisterConnection(this);
+            // Null while the game quits: nothing would keep the connection going, so it is not opened.
+            var services = PurrServices.component;
+            if (!services)
+                return;
+            services.RegisterConnection(this);
             Connect();
         }
 
@@ -166,6 +172,10 @@ namespace PurrNet.Services
                     ApplyJoinableChanged(WsMessageParser.Parse<WsJoinableChangedMessage>(json));
                     break;
 
+                case "game_changed":
+                    ApplyGameChanged(WsMessageParser.Parse<WsGameChangedMessage>(json));
+                    break;
+
                 case "metadata_updated":
                     ApplyMetadataUpdated(WsMessageParser.Parse<WsMetadataUpdatedMessage>(json));
                     break;
@@ -252,6 +262,16 @@ namespace PurrNet.Services
             onSnapshot?.Invoke(currentSnapshot);
         }
 
+        void ApplyGameChanged(WsGameChangedMessage msg)
+        {
+            var snap = currentSnapshot;
+            snap.game = msg.game;
+            snap.lobby.revision = msg.revision;
+            currentSnapshot = snap;
+            onGameChanged?.Invoke(msg.game);
+            onSnapshot?.Invoke(currentSnapshot);
+        }
+
         void ApplyMetadataUpdated(WsMetadataUpdatedMessage msg)
         {
             var snap = currentSnapshot;
@@ -300,7 +320,10 @@ namespace PurrNet.Services
             }
 
             _state = LobbyConnectionState.Disconnected;
-            PurrServices.component.UnregisterConnection(this);
+            // Null while the game quits: the services are gone, and with them the list this was on.
+            var services = PurrServices.component;
+            if (services)
+                services.UnregisterConnection(this);
         }
 
         internal void Tick()

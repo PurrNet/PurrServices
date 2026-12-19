@@ -100,6 +100,8 @@ namespace PurrNet.Functions
             {
                 // The backend only through the proxy, with this call's egress token: no other way out.
                 transport = egress => new EgressTransport(proxy, egress),
+                // Outside services the same way, with a client of their own: a header set on it never reaches the backend.
+                http = egress => EgressTransport.ClientThrough(proxy, egress, FunctionContext.HttpTimeout),
             });
         }
 
@@ -163,16 +165,27 @@ namespace PurrNet.Functions
 
         public EgressTransport(IPEndPoint proxy, string token)
         {
-            var handler = new SocketsHttpHandler
-            {
-                UseProxy = false,
-                AllowAutoRedirect = false,
-                UseCookies = false,
-                ConnectCallback = (context, ct) => ConnectThroughAsync(proxy, token, context.DnsEndPoint, ct),
-            };
-            _client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
+            _client = ClientThrough(proxy, token, Timeout.InfiniteTimeSpan);
             _inner = new HttpClientTransport(_client);
         }
+
+        /// <summary>A client whose every connection is a tunnel through the proxy with this token.</summary>
+        public static HttpClient ClientThrough(IPEndPoint proxy, string token, TimeSpan timeout) => new HttpClient(new SocketsHttpHandler
+        {
+            UseProxy = false,
+            AllowAutoRedirect = false,
+            UseCookies = false,
+            ConnectCallback = (context, ct) => ConnectThroughAsync(proxy, token, context.DnsEndPoint, ct),
+        }) { Timeout = timeout };
+
+        /// <summary>Why the proxy opened no tunnel, for the function's own author.</summary>
+        static string RefusedBecause(string status, string target) => status switch
+        {
+            "403" => $"{target} is not a host this function may reach: hosted functions reach only https (port 443) addresses on the scope's allowed hosts, set on the dashboard's Cloud code page, and only functions with callers = FunctionCallers.Servers do",
+            "429" => $"No connection to {target}: the project is over its limit of outside connections or bytes for now",
+            "502" => $"No connection to {target}: it has no public address or did not answer",
+            _ => $"No connection to {target}: PurrNet's proxy answered {status}",
+        };
 
         public Task<ServiceResponse> SendAsync(ServiceRequest request, CancellationToken cancellationToken) => _inner.SendAsync(request, cancellationToken);
 
@@ -205,8 +218,8 @@ namespace PurrNet.Functions
                     answer.Append((char)one[0]);
                 }
                 var status = answer.ToString().Split(' ', 3);
-                if (status.Length < 2 || !status[0].StartsWith("HTTP/1.", StringComparison.Ordinal) || status[1] != "200")
-                    throw new HttpRequestException("The proxy refused the tunnel");
+                if (status.Length < 2 || !status[0].StartsWith("HTTP/1.", StringComparison.Ordinal)) throw new HttpRequestException("The proxy's answer is not HTTP");
+                if (status[1] != "200") throw new HttpRequestException(RefusedBecause(status[1], $"{host}:{target.Port}"));
                 return stream;
             }
             catch

@@ -1,3 +1,66 @@
+# [1.4.0-beta.10](https://github.com/PurrNet/PurrServices/compare/v1.4.0-beta.9...v1.4.0-beta.10) (2026-12-18)
+
+
+### Bug Fixes
+
+* asking for the services outside Play Mode makes no broken object ([f1a49d5](https://github.com/PurrNet/PurrServices/commit/f1a49d5cce3860c3c4bf1fd9ae0b99b7d491bb27))
+
+# [1.4.0-beta.9](https://github.com/PurrNet/PurrServices/compare/v1.4.0-beta.8...v1.4.0-beta.9) (2026-12-18)
+
+
+### Bug Fixes
+
+* PurrServices.instance is never null, also while the game quits ([9620731](https://github.com/PurrNet/PurrServices/commit/962073112fb6e523325d33525d8428057c02d5b3))
+
+# [1.4.0-beta.8](https://github.com/PurrNet/PurrServices/compare/v1.4.0-beta.7...v1.4.0-beta.8) (2026-12-18)
+
+
+### Bug Fixes
+
+* leaving Play Mode no longer leaves a PurrServices object behind ([85bc20c](https://github.com/PurrNet/PurrServices/commit/85bc20cd49095e6ff758c72a34207ac8c31a473e))
+
+# [1.4.0-beta.7](https://github.com/PurrNet/PurrServices/compare/v1.4.0-beta.6...v1.4.0-beta.7) (2026-12-18)
+
+
+### Bug Fixes
+
+* asking for the services while the game quits makes no new object ([9f96f54](https://github.com/PurrNet/PurrServices/commit/9f96f5478e3571512a8964e3b3767d35163703e2))
+
+# [1.4.0-beta.6](https://github.com/PurrNet/PurrServices/compare/v1.4.0-beta.5...v1.4.0-beta.6) (2026-12-17)
+
+
+### Bug Fixes
+
+* build sync no longer loses a scene when play mode is still exiting ([f660af8](https://github.com/PurrNet/PurrServices/commit/f660af8367608f2a05f9c54efff9f41f3c79cfd0))
+
+# [1.4.0-beta.5](https://github.com/PurrNet/PurrServices/compare/v1.4.0-beta.4...v1.4.0-beta.5) (2026-12-16)
+
+
+### Features
+
+* let a cloud function call services outside PurrNet (ctx.http) ([b9bcafc](https://github.com/PurrNet/PurrServices/commit/b9bcafcda8aaaae0b43b4d3c5453e897b7a9607a))
+
+# [1.4.0-beta.4](https://github.com/PurrNet/PurrServices/compare/v1.4.0-beta.3...v1.4.0-beta.4) (2026-12-16)
+
+
+### Features
+
+* start and stop a lobby's game, and hear how to join it ([bed6e8d](https://github.com/PurrNet/PurrServices/commit/bed6e8d0d6dd2be5ca64d48259431cf80d9f2487))
+
+# [1.4.0-beta.3](https://github.com/PurrNet/PurrServices/compare/v1.4.0-beta.2...v1.4.0-beta.3) (2026-12-14)
+
+
+### Features
+
+* the editor tells your linked project which PurrNet packages it uses ([35d2872](https://github.com/PurrNet/PurrServices/commit/35d2872e3fb7d8a5aee1c3bb91a11f6fe4c378b9))
+
+# [1.4.0-beta.2](https://github.com/PurrNet/PurrServices/compare/v1.4.0-beta.1...v1.4.0-beta.2) (2026-12-14)
+
+
+### Features
+
+* let a second copy on the same PC keep its own saved sign-in ([6cf240d](https://github.com/PurrNet/PurrServices/commit/6cf240d1e055b66dfb3421e2e989eef5fd002a77))
+
 # [1.4.0](https://github.com/PurrNet/PurrServices/compare/v1.3.9...v1.4.0) (2026-12-11)
 
 

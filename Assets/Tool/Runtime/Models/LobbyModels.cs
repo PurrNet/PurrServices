@@ -110,6 +110,59 @@ namespace PurrNet.Services
 
         [JsonProperty("chat")]
         public List<ChatMessage> chat;
+
+        /// <summary>The lobby's latest game and how to join it; null until the host starts one.</summary>
+        [JsonProperty("game")]
+        public LobbyGame game;
+    }
+
+    /// <summary>A game started from a lobby (<see cref="LobbyService.StartGameAsync"/>).</summary>
+    [Serializable]
+    public class LobbyGame
+    {
+        [JsonProperty("id")]
+        public string id;
+
+        /// <summary>What runs the game: "relay" is a player hosting over the PurrNet relay.</summary>
+        [JsonProperty("gameHost")]
+        public string gameHost;
+
+        /// <summary>"starting", "running", "stopped" or "failed".</summary>
+        [JsonProperty("state")]
+        public string state;
+
+        /// <summary>How to join, while the game is running; otherwise null.</summary>
+        [JsonProperty("join")]
+        public LobbyGameJoin join;
+
+        /// <summary>The player hosting the game; null when a server does.</summary>
+        [JsonProperty("hostPlayerId")]
+        public string hostPlayerId;
+
+        /// <summary>Why the game is over: "stopped", "host_left", "start_failed" or "start_timeout".</summary>
+        [JsonProperty("reason")]
+        public string reason;
+
+        [JsonProperty("createdAt")]
+        public long createdAt;
+
+        [JsonIgnore]
+        public bool isRunning => state == "running";
+    }
+
+    [Serializable]
+    public class LobbyGameJoin
+    {
+        /// <summary>"relay": <see cref="address"/> is a relay room. "server": it is a server's address.</summary>
+        [JsonProperty("kind")]
+        public string kind;
+
+        [JsonProperty("address")]
+        public string address;
+
+        /// <summary>The server's port; 0 for a relay room.</summary>
+        [JsonProperty("port")]
+        public int port;
     }
 
     [Serializable]
@@ -378,6 +431,45 @@ namespace PurrNet.Services
     {
         public bool success;
         public LobbySnapshot snapshot;
+        public string error;
+    }
+
+    [Serializable]
+    public struct StartGameResponse
+    {
+        [JsonProperty("game")]
+        public LobbyGame game;
+
+        [JsonProperty("started")]
+        public bool started;
+    }
+
+    [Serializable]
+    public struct StopGameResponse
+    {
+        [JsonProperty("game")]
+        public LobbyGame game;
+
+        /// <summary>"stopped" or "already_stopped".</summary>
+        [JsonProperty("result")]
+        public string result;
+    }
+
+    public struct StartGameResult
+    {
+        public bool success;
+        public LobbyGame game;
+        /// <summary>False when the lobby already had a game on: <see cref="game"/> is that one.</summary>
+        public bool started;
+        public string error;
+    }
+
+    public struct StopGameResult
+    {
+        public bool success;
+        public LobbyGame game;
+        /// <summary>The game was not running any more, so there was nothing to stop.</summary>
+        public bool alreadyStopped;
         public string error;
     }
 

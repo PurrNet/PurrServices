@@ -418,7 +418,13 @@ namespace PurrNet.Services.Editor.Capture
                         _foreground.Start();
                     if (isScene)
                     {
-                        DescribeScene(folder, scenes[described - remaining.Count], scenesDone);
+                        if (!DescribeScene(folder, scenes[described - remaining.Count], scenesDone))
+                        {
+                            _foreground.Stop();
+                            Report(described, total, Waiting);
+                            yield return null;
+                            continue;
+                        }
                         stats.scenesMs += timer.ElapsedMilliseconds;
                         stats.scenes++;
                         Unload();
@@ -453,8 +459,9 @@ namespace PurrNet.Services.Editor.Capture
             Discard(folder);
         }
 
+        // While play mode exits, isPlayingOrWillChangePlaymode is already false but isPlaying is still true.
         static bool Busy() =>
-            EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isCompiling || EditorApplication.isUpdating ||
+            EditorApplication.isPlaying || EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isCompiling || EditorApplication.isUpdating ||
             BuildPipeline.isBuildingPlayer;
 
         static bool Focused() => InternalEditorUtility.isApplicationActive;
@@ -715,17 +722,20 @@ namespace PurrNet.Services.Editor.Capture
             return map;
         }
 
-        static void DescribeScene(string folder, (int index, string path) entry, Dictionary<string, (int index, string blob)> done)
+        /// <summary>False when play mode kept the scene from opening: it stays pending.</summary>
+        static bool DescribeScene(string folder, (int index, string path) entry, Dictionary<string, (int index, string blob)> done)
         {
             string blob = "";
             var scene = default(Scene);
-            bool opened = false;
+            bool opening = false, opened = false;
             try
             {
                 scene = SceneManager.GetSceneByPath(entry.path);
                 if (!scene.IsValid() || !scene.isLoaded)
                 {
+                    opening = true;
                     scene = EditorSceneManager.OpenScene(entry.path, OpenSceneMode.Additive);
+                    opening = false;
                     opened = true;
                 }
                 var managers = new List<string>();
@@ -737,6 +747,10 @@ namespace PurrNet.Services.Editor.Capture
                 KeepDescribed(folder);
                 if (blob.Length > 0 && managers.Count > 0)
                     File.AppendAllText(Path.Combine(folder, SceneManagersFile), string.Join("\n", managers) + "\n");
+            }
+            catch (InvalidOperationException) when (opening && EditorApplication.isPlaying)
+            {
+                return false;
             }
             catch (Exception e)
             {
@@ -766,6 +780,7 @@ namespace PurrNet.Services.Editor.Capture
             catch (Exception)
             {
             }
+            return true;
         }
 
         static string FindManagerPrefabs()
