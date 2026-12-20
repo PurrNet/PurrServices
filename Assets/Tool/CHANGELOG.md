@@ -1,3 +1,10 @@
+## [1.5.1-beta.1](https://github.com/PurrNet/PurrServices/compare/v1.5.0...v1.5.1-beta.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* build sync no longer fails in projects with a long folder path on Windows ([17dfb73](https://github.com/PurrNet/PurrServices/commit/17dfb731fdcabac75b47939a64d58d7a8057a019))
+
 # [1.5.0](https://github.com/PurrNet/PurrServices/compare/v1.4.0...v1.5.0) (2026-12-19)
 
 
