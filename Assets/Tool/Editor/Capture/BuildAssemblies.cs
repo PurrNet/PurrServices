@@ -12,15 +12,16 @@ namespace PurrNet.Services.Editor.Capture
         public const long MaxKeptBytes = 256L * 1024 * 1024;
 
         // Not named after the build id: it reads all zeros while scripts compile.
-        public const string StagingFolder = "Library/PurrServices/SyncStaging";
+        static string StagingFolder => LongPath.Of("Library/PurrServices/SyncStaging");
 
         // Unity 2021.2+, then older.
         static readonly string[] ScriptFolders = { "Library/Bee/PlayerScriptAssemblies", "Library/PlayerScriptAssemblies" };
 
         public static string ScriptFolder()
         {
-            foreach (var folder in ScriptFolders)
+            foreach (var scripts in ScriptFolders)
             {
+                string folder = LongPath.Of(scripts);
                 if (Directory.Exists(folder) && Directory.GetFiles(folder, "*.dll").Length > 0)
                     return folder;
             }
@@ -33,10 +34,15 @@ namespace PurrNet.Services.Editor.Capture
             if (source == null)
                 return false;
             Unstage();
-            Directory.CreateDirectory(StagingFolder);
-            foreach (var path in Directory.GetFiles(source, "*.dll"))
-                File.Copy(path, Path.Combine(StagingFolder, Path.GetFileName(path)));
+            Copy(source, StagingFolder);
             return true;
+        }
+
+        internal static void Copy(string source, string target)
+        {
+            Directory.CreateDirectory(target);
+            foreach (var path in Directory.GetFiles(source, "*.dll"))
+                File.Copy(path, Path.Combine(target, Path.GetFileName(path)));
         }
 
         public static void Unstage()
@@ -92,7 +98,7 @@ namespace PurrNet.Services.Editor.Capture
                 string file = Path.GetFileName(assetPath);
                 if (scriptFiles.Contains(file))
                     continue;
-                candidates.Add(new Candidate { file = file, path = Path.GetFullPath(assetPath), source = "precompiled" });
+                candidates.Add(new Candidate { file = file, path = LongPath.Of(Path.GetFullPath(assetPath)), source = "precompiled" });
             }
 
             var read = new List<Read>();

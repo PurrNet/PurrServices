@@ -20,15 +20,15 @@ namespace PurrNet.Services.Editor.Capture
     public static class BuildSyncWorker
     {
         const string Route = "/api/services/capture/builds";
-        const string CacheFile = "Library/PurrServices/prefab-cache.tsv";
+        static string CacheFile => LongPath.Of("Library/PurrServices/prefab-cache.tsv");
         const string DoneFile = "done.tsv";
         const string SyncedFile = "synced";
-        const string PackedFolder = "blobs";
+        internal const string PackedFolder = "blobs";
         const string ManifestFile = "manifest.json.gz";
         const string ScenesDoneFile = "scenes-done.tsv";
         const string ManagerPrefabsFile = "manager-prefabs.json";
         const string SceneManagersFile = "scene-managers.txt";
-        const string ReportFile = "report.json";
+        internal const string ReportFile = "report.json";
         const int MaxAgeDays = 14;
         const int QuietMs = 60000;
         const int AnswerMs = 5 * QuietMs;
@@ -250,14 +250,17 @@ namespace PurrNet.Services.Editor.Capture
             }
         }
 
-        static List<string> Pending()
+        static List<string> Pending() => Pending(BuildSync.Folder);
+
+        internal static List<string> Pending(string root)
         {
             var pending = new List<string>();
             try
             {
-                if (!Directory.Exists(BuildSync.Folder))
+                root = LongPath.Of(root);
+                if (!Directory.Exists(root))
                     return pending;
-                foreach (var folder in Directory.GetDirectories(BuildSync.Folder))
+                foreach (var folder in Directory.GetDirectories(root))
                 {
                     string noted = Path.Combine(folder, BuildSync.BaseFile);
                     if (!File.Exists(noted) || File.GetLastWriteTimeUtc(noted) < DateTime.UtcNow.AddDays(-MaxAgeDays))
@@ -807,7 +810,7 @@ namespace PurrNet.Services.Editor.Capture
                     string path = AssetDatabase.GUIDToAssetPath(guid);
                     try
                     {
-                        if (!File.ReadAllText(path).Contains(needle))
+                        if (!File.ReadAllText(LongPath.Of(path)).Contains(needle))
                             continue;
                         var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
                         if (!prefab)
@@ -960,18 +963,25 @@ namespace PurrNet.Services.Editor.Capture
                     .EndObject();
                 File.WriteAllText(Path.Combine(folder, ReportFile), report.ToString());
 
-                string target = Path.Combine(BuildSync.DryRunFolder, Path.GetFileName(folder));
-                Directory.CreateDirectory(BuildSync.DryRunFolder);
-                if (Directory.Exists(target))
-                    Directory.Delete(target, true);
-                Directory.Move(folder, target);
-                UnityEngine.Debug.Log("[PurrServices] Build sync dry run: " + Path.GetFullPath(Path.Combine(target, ReportFile)));
+                string target = KeepDryRun(folder, BuildSync.DryRunFolder);
+                UnityEngine.Debug.Log("[PurrServices] Build sync dry run: " + LongPath.Plain(Path.GetFullPath(Path.Combine(target, ReportFile))));
             }
             catch (Exception e)
             {
                 UnityEngine.Debug.LogWarning("[PurrServices] Build sync dry run could not finish: " + e.Message);
                 Discard(folder);
             }
+        }
+
+        internal static string KeepDryRun(string folder, string root)
+        {
+            root = LongPath.Of(root);
+            string target = Path.Combine(root, Path.GetFileName(folder));
+            Directory.CreateDirectory(root);
+            if (Directory.Exists(target))
+                Directory.Delete(target, true);
+            LongPath.Move(folder, target);
+            return target;
         }
 
         [Serializable]
@@ -1330,7 +1340,7 @@ namespace PurrNet.Services.Editor.Capture
             return text.Length > 300 ? text.Substring(0, 300) : text;
         }
 
-        static void Discard(string folder)
+        internal static void Discard(string folder)
         {
             try
             {
@@ -1341,7 +1351,7 @@ namespace PurrNet.Services.Editor.Capture
             }
         }
 
-        static long Gzip(string path, byte[] data)
+        internal static long Gzip(string path, byte[] data)
         {
             using (var file = File.Create(path))
             using (var gzip = new GZipStream(file, System.IO.Compression.CompressionLevel.Optimal))

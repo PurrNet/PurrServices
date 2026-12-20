@@ -360,15 +360,21 @@ namespace PurrNet.Services.Editor.Capture
             return json.EndArray().EndObject().ToString();
         }
 
+        internal static string CreateFolder(string root, string build)
+        {
+            string folder = Path.Combine(LongPath.Of(root), build);
+            if (Directory.Exists(folder))
+                Directory.Delete(folder, true);
+            Directory.CreateDirectory(Path.Combine(folder, RawFolder));
+            return folder;
+        }
+
         static void Write(BuildReport report)
         {
             var watch = Stopwatch.StartNew();
             string build = report.summary.guid.ToString().ToLowerInvariant();
             var summary = report.summary;
-            string folder = Path.Combine(Folder, build);
-            if (Directory.Exists(folder))
-                Directory.Delete(folder, true);
-            Directory.CreateDirectory(Path.Combine(folder, RawFolder));
+            string folder = CreateFolder(Folder, build);
 
             var blobs = new StringBuilder();
             var queue = new StringBuilder();
@@ -652,7 +658,7 @@ namespace PurrNet.Services.Editor.Capture
             return new List<string>(found);
         }
 
-        static void KeepRaw(string folder, StringBuilder blobs, string hash, string kind, byte[] data)
+        internal static void KeepRaw(string folder, StringBuilder blobs, string hash, string kind, byte[] data)
         {
             File.WriteAllBytes(Path.Combine(folder, RawFolder, hash), data);
             blobs.Append(hash).Append('\t').Append(kind).Append('\t').Append(data.Length).Append('\n');

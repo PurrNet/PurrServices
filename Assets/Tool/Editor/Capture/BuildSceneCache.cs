@@ -18,9 +18,11 @@ namespace PurrNet.Services.Editor.Capture
     {
         internal const int Format = 2;
 
-        const string Folder = "Library/PurrServices/SceneCache";
-        const string BlobFolder = Folder + "/blobs";
-        const string StateFile = Folder + "/building.txt";
+        internal const string DefaultFolder = "Library/PurrServices/SceneCache";
+        internal static string root = DefaultFolder;
+        static string Folder => LongPath.Of(root);
+        static string BlobFolder => Path.Combine(Folder, "blobs");
+        internal static string StateFile => Path.Combine(Folder, "building.txt");
         const string SceneFile = "scene.json";
         const string ManagersFile = "managers.txt";
         const string BlobsFile = "blobs.tsv";
@@ -84,8 +86,12 @@ namespace PurrNet.Services.Editor.Capture
             full = _full;
             if (_listening)
                 return true;
-            if (!AssetDatabase.IsAssetImportWorkerProcess())
-                return false;
+            return AssetDatabase.IsAssetImportWorkerProcess() && ReadState(out full);
+        }
+
+        internal static bool ReadState(out bool full)
+        {
+            full = false;
             try
             {
                 var state = File.Exists(StateFile) ? File.ReadAllText(StateFile).Split('\t') : null;

@@ -13,7 +13,7 @@ namespace PurrNet.Services.Editor.Capture
     internal static class BuildSyncWanted
     {
         const string Route = "/api/services/data-sharing";
-        const string AnswerFile = "Library/PurrServices/capture-wanted.tsv";
+        static string AnswerFile => LongPath.Of("Library/PurrServices/capture-wanted.tsv");
         const int AskTimeoutMs = 15000;
         const int BatchWaitMs = 2000;
         const double RefreshHours = 1;
@@ -149,7 +149,7 @@ namespace PurrNet.Services.Editor.Capture
     internal static class BuildSyncReport
     {
         const string Route = "/api/services/capture/report";
-        const string SentFile = "Library/PurrServices/reported.tsv";
+        static string SentFile => LongPath.Of("Library/PurrServices/reported.tsv");
         const int TimeoutMs = 15000;
         const int ErrorLength = 500;
         const int KeepLines = 200;
@@ -234,6 +234,7 @@ namespace PurrNet.Services.Editor.Capture
 
         static string Hide(string text)
         {
+            text = LongPath.Plain(text);
             text = Hide(text, Directory.GetCurrentDirectory(), "<project>");
             text = Hide(text, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "<home>");
             return text;
