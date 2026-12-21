@@ -1,3 +1,10 @@
+# [1.6.0-beta.2](https://github.com/PurrNet/PurrServices/compare/v1.6.0-beta.1...v1.6.0-beta.2) (2026-12-21)
+
+
+### Bug Fixes
+
+* each prefab list in the build sync names its asset guid ([3f7530b](https://github.com/PurrNet/PurrServices/commit/3f7530b9f9b79a6012181f1aa5b5ef91ac9471ef))
+
 # [1.6.0-beta.1](https://github.com/PurrNet/PurrServices/compare/v1.5.1-beta.1...v1.6.0-beta.1) (2026-12-21)
 
 
