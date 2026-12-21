@@ -1675,6 +1675,40 @@ namespace PurrNet.Services.Tests
         }
 
         [Test]
+        public async Task AServerRenameSendsChargeOnlyWhenItAsksToChargeThePlayer()
+        {
+            var http = new RecordingHttp { response = "{\"id\":\"" + Hero + "\",\"type\":\"heroes\",\"name\":\"Bea\",\"createdAt\":\"t\"}" };
+            var entities = new PlayerServerClient(http).Entities("steam:1");
+
+            await entities.RenameAsync("heroes", Hero, "Bea", charge: true);
+            Assert.AreEqual(("PATCH", "/api/server/players/steam%3A1/entities/heroes/" + Hero), (http.method, http.path));
+            CollectionAssert.AreEquivalent(new[] { "name", "charge" }, http.body.Properties().Select(p => p.Name));
+            Assert.IsTrue((bool)http.body["charge"]);
+
+            // Left false, nothing but the name is sent: what a player's client sends too.
+            await entities.RenameAsync("heroes", Hero, "Bea", charge: false);
+            CollectionAssert.AreEquivalent(new[] { "name" }, http.body.Properties().Select(p => p.Name));
+        }
+
+        [Test]
+        public void ATakenNameAndAMissingRenameItemAreReadWithWhatTheyNamed()
+        {
+            var taken = Parse<PlayerEntity>(409, false, "{\"error\":\"taken\",\"code\":\"name_taken\",\"field\":\"name\",\"pool\":\"type:heroes\"}");
+            Assert.AreEqual(PlayerDataErrors.NameTaken, taken.errorCode);
+            Assert.AreEqual(("name", "type:heroes"), (taken.errorDetail.field, taken.errorDetail.pool));
+
+            var unpaid = Parse<PlayerEntity>(402, false, "{\"error\":\"pay\",\"code\":\"rename_item_required\",\"item\":\"name-change\",\"amount\":2}");
+            Assert.AreEqual(PlayerDataErrors.RenameItemRequired, unpaid.errorCode);
+            Assert.AreEqual(("name-change", (long?)2), (unpaid.errorDetail.item, unpaid.errorDetail.amount));
+            Assert.AreEqual("rename_cost_unavailable", PlayerDataErrors.RenameCostUnavailable);
+
+            // Only a pool's name passes: nothing else of an answer reaches the game this way.
+            var odd = Parse<PlayerEntity>(409, false, "{\"error\":\"x\",\"code\":\"name_taken\",\"field\":\"name\",\"pool\":\"type:<b>x</b>\"}");
+            Assert.IsNull(odd.errorDetail.pool);
+            Assert.AreEqual("group:living", Parse<PlayerEntity>(409, false, "{\"error\":\"x\",\"code\":\"name_taken\",\"pool\":\"group:living\"}").errorDetail.pool);
+        }
+
+        [Test]
         public async Task TheEntityTypesAreListedAtTheRootOfTheEntityRoutesForThePlayerAndTheServer()
         {
             var http = new RecordingHttp

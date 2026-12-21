@@ -2297,6 +2297,23 @@ namespace PurrNet.Services
         /// </summary>
         public const string EntityRetained = "entity_retained";
         /// <summary>
+        /// The type keeps names unique (<c>uniqueNames</c> in the access policy) and another entity of its pool holds the
+        /// name, compared ignoring case, look-alike forms and invisible characters. <see cref="ServiceErrorDetail.field"/>
+        /// is "name", <see cref="ServiceErrorDetail.pool"/> the pool. Nothing was created or renamed (HTTP 409).
+        /// </summary>
+        public const string NameTaken = "name_taken";
+        /// <summary>
+        /// A rename of a type with a <c>renameCost</c> takes <see cref="ServiceErrorDetail.amount"/> of
+        /// <see cref="ServiceErrorDetail.item"/> from the player's own inventory, and the player has fewer. Nothing was
+        /// changed (HTTP 402).
+        /// </summary>
+        public const string RenameItemRequired = "rename_item_required";
+        /// <summary>
+        /// The type's <c>renameCost</c> names an item the catalog cannot take now (<see cref="ServiceErrorDetail.item"/>):
+        /// the studio fixes the catalog or the policy. Nothing was changed (HTTP 409).
+        /// </summary>
+        public const string RenameCostUnavailable = "rename_cost_unavailable";
+        /// <summary>
         /// A stat kept per player written through an entity's stats, or one kept per an entity type written through the
         /// player's or another type's. <see cref="ServiceErrorDetail.index"/>, <see cref="ServiceErrorDetail.name"/> and
         /// <see cref="ServiceErrorDetail.entity"/> (the type it is kept per; null: per player) say which. Nothing was changed (HTTP 400).

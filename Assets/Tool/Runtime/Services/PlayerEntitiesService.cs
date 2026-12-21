@@ -49,8 +49,20 @@ namespace PurrNet.Services
         /// <summary>One entity. <see cref="PlayerDataErrors.NotFound"/> when the player has none with this id and type.</summary>
         Task<HttpResult<PlayerEntity>> GetAsync(string type, string entityId, CancellationToken cancellationToken = default);
 
-        /// <summary>Rename an entity. A player's client only where the type is <see cref="PlayerAccess.Write"/> (otherwise <see cref="PlayerDataErrors.ServerOnly"/>).</summary>
+        /// <summary>
+        /// Rename an entity. A player's client only where the type is <see cref="PlayerAccess.Write"/> (otherwise
+        /// <see cref="PlayerDataErrors.ServerOnly"/>). Where the type keeps names unique, a name another entity holds is
+        /// <see cref="PlayerDataErrors.NameTaken"/>; where renames cost an item, the player pays it in the same step, or
+        /// <see cref="PlayerDataErrors.RenameItemRequired"/>. A server's rename is free (see the overload with <c>charge</c>).
+        /// </summary>
         Task<HttpResult<PlayerEntity>> RenameAsync(string type, string entityId, string name, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Rename an entity from the game's server, charging the player the type's rename cost when
+        /// <paramref name="charge"/> is true (<see cref="PlayerDataErrors.RenameItemRequired"/> when they lack it).
+        /// From a player's client a player always pays: <paramref name="charge"/> true is refused there.
+        /// </summary>
+        Task<HttpResult<PlayerEntity>> RenameAsync(string type, string entityId, string name, bool charge, CancellationToken cancellationToken = default);
 
         /// <summary>
         /// Delete an entity and everything it holds: values, files, stats (it leaves its leaderboards). A player's
@@ -177,10 +189,15 @@ namespace PurrNet.Services
         public Task<HttpResult<PlayerEntity>> GetAsync(string type, string entityId, CancellationToken cancellationToken = default) =>
             _http.GetAsync<PlayerEntity>(EntityPath(_basePath, type, entityId), cancellationToken);
 
-        public Task<HttpResult<PlayerEntity>> RenameAsync(string type, string entityId, string name, CancellationToken cancellationToken = default)
+        public Task<HttpResult<PlayerEntity>> RenameAsync(string type, string entityId, string name, CancellationToken cancellationToken = default) =>
+            RenameAsync(type, entityId, name, false, cancellationToken);
+
+        public Task<HttpResult<PlayerEntity>> RenameAsync(string type, string entityId, string name, bool charge, CancellationToken cancellationToken = default)
         {
             var path = EntityPath(_basePath, type, entityId);
             var body = new Dictionary<string, object> { ["name"] = PlayerEntityTypes.RequireName(name, nameof(name)) };
+            // Sent only when asked: a player's client never sends it, and the service refuses fields a route does not take.
+            if (charge) body["charge"] = true;
             return _http.PatchAsync<PlayerEntity>(path, body, cancellationToken);
         }
 
