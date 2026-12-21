@@ -1,3 +1,12 @@
+# [1.6.0-beta.1](https://github.com/PurrNet/PurrServices/compare/v1.5.1-beta.1...v1.6.0-beta.1) (2026-12-21)
+
+
+### Features
+
+* check names, find players by name, server renames and name moderation ([6ec10f5](https://github.com/PurrNet/PurrServices/commit/6ec10f5d569d35a97cb1e4a5fc6ec52384123917))
+* read name_taken and rename_item_required, and let a server charge for a rename ([b7e759f](https://github.com/PurrNet/PurrServices/commit/b7e759f9a83460fe4c26f036e19ee7dd32a9e521))
+* SetDisplayNameAsync keeps the signed-in display name in step with the name the backend kept ([0edb029](https://github.com/PurrNet/PurrServices/commit/0edb029b0d443488f5f78b2ba4b13ea4ade3b8f9))
+
 ## [1.5.1-beta.1](https://github.com/PurrNet/PurrServices/compare/v1.5.0...v1.5.1-beta.1) (2026-12-20)
 
 
