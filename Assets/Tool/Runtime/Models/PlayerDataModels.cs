@@ -200,6 +200,10 @@ namespace PurrNet.Services
         public string playerId;
         public string displayName;
         public string provider;
+        /// <summary>When the player last renamed themselves (ISO 8601, UTC); null when never. In an export only.</summary>
+        public string renamedAt;
+        /// <summary>The display names the player holds or keeps where names are unique. In an export only; null when none.</summary>
+        public NameClaim[] nameClaims;
     }
 
     /// <summary>
@@ -258,6 +262,8 @@ namespace PurrNet.Services
         /// player's own export lists only entities of types their client may see; a server's lists everything.
         /// </summary>
         public PlayerEntityExport[] entities;
+        /// <summary>The unique names the player's entities hold, and old ones kept for them after a rename; null when none.</summary>
+        public NameClaim[] entityNames;
         /// <summary>
         /// Events about the player still waiting for a rule's function (the backend's events and rules): kept only until
         /// delivered or given up. Null from a backend without rules.
@@ -328,6 +334,8 @@ namespace PurrNet.Services
         public string name;
         /// <summary>ISO 8601, UTC.</summary>
         public string createdAt;
+        /// <summary>When the player last renamed it (ISO 8601, UTC), for the rename cooldown; null when never.</summary>
+        public string renamedAt;
         public PlayerDataEntry<JToken>[] data;
         /// <summary>Each with <see cref="PlayerFileInfo.download"/> while the entity and its type still exist.</summary>
         public PlayerFileInfo[] files;
@@ -569,6 +577,95 @@ namespace PurrNet.Services
         public string playerId;
         /// <summary>The name they are shown under on leaderboards; null when not known yet. Plain text, never rich text.</summary>
         public string displayName;
+    }
+
+    /// <summary>The checks and query strings of the name routes, one place for the player's and the server's.</summary>
+    internal static class NameQuery
+    {
+        /// <summary>A display name or an entity's name: 1-64 characters, not only spaces (the service's own bound).</summary>
+        public static string Require(string name, string parameter)
+        {
+            if (string.IsNullOrWhiteSpace(name) || name.Length > 64)
+                throw new ArgumentException("A name is 1-64 characters", parameter);
+            return name;
+        }
+
+        /// <summary><c>?name=..[&amp;type=..]</c>, each value escaped; <paramref name="entityType"/> null for a display name.</summary>
+        public static string Of(string name, string entityType, string parameter)
+        {
+            var query = "?name=" + Uri.EscapeDataString(Require(name, parameter));
+            if (entityType != null) query += "&type=" + PlayerEntityTypes.RequireType(entityType, nameof(entityType));
+            return query;
+        }
+    }
+
+    /// <summary>Whether a name is free for the signed-in player now: never who holds it.</summary>
+    [Serializable]
+    public sealed class NameCheck
+    {
+        /// <summary>The name as the service would keep it (control characters removed, trimmed).</summary>
+        public string name;
+        /// <summary>False when names there may repeat: then every name is <see cref="available"/>.</summary>
+        public bool unique;
+        /// <summary>
+        /// True when a rename to it would not be <see cref="PlayerDataErrors.NameTaken"/> now: nobody holds it, or the
+        /// player does (their own name, or one kept for them after a rename). Someone may still take it first.
+        /// </summary>
+        public bool available;
+    }
+
+    /// <summary>A player and their display name: one found by name, or one a server renamed.</summary>
+    [Serializable]
+    public sealed class NamedPlayer
+    {
+        public string playerId;
+        /// <summary>Plain text, never rich text: a player chose it.</summary>
+        public string displayName;
+    }
+
+    /// <summary>Who holds a name, for a studio's moderation (secret key).</summary>
+    [Serializable]
+    public sealed class NameHolding
+    {
+        /// <summary><c>players</c>, <c>type:&lt;entity type&gt;</c> or <c>group:&lt;name group&gt;</c>.</summary>
+        public string pool;
+        /// <summary>Null when nobody holds it (or names there may repeat).</summary>
+        public NameHolder holder;
+    }
+
+    [Serializable]
+    public sealed class NameHolder
+    {
+        public string playerId;
+        /// <summary>The entity whose name it is; null for the player's own display name.</summary>
+        public string entityId;
+        /// <summary>
+        /// Set when it is an old name kept for the player after a rename, until then (ISO 8601, UTC): only such a name is
+        /// freed by <see cref="PlayerServerClient.ReleaseNameAsync"/>. Null: the holder goes by it now.
+        /// </summary>
+        public string reservedUntil;
+    }
+
+    /// <summary>A kept name freed by a studio: <see cref="released"/> is always true on success.</summary>
+    [Serializable]
+    public sealed class NameRelease
+    {
+        public string pool;
+        public bool released;
+    }
+
+    /// <summary>A unique name a player or their entity holds or keeps, as an export lists it.</summary>
+    [Serializable]
+    public sealed class NameClaim
+    {
+        public string pool;
+        /// <summary>The name as it is compared (lower case, look-alike forms folded), not as shown.</summary>
+        public string key;
+        public string entityId;
+        /// <summary>ISO 8601, UTC.</summary>
+        public string claimedAt;
+        /// <summary>Set for an old name kept for the player after a rename, until then; null for the name in use.</summary>
+        public string reservedUntil;
     }
 
     /// <summary>Someone who follows the signed-in player.</summary>
@@ -2296,6 +2393,38 @@ namespace PurrNet.Services
         /// character): only the game's server deletes it. Says nothing of what is kept (HTTP 409).
         /// </summary>
         public const string EntityRetained = "entity_retained";
+        /// <summary>
+        /// The type keeps names unique (<c>uniqueNames</c> in the access policy) and another entity of its pool holds the
+        /// name, compared ignoring case, look-alike forms and invisible characters. <see cref="ServiceErrorDetail.field"/>
+        /// is "name", <see cref="ServiceErrorDetail.pool"/> the pool. Nothing was created or renamed (HTTP 409).
+        /// </summary>
+        public const string NameTaken = "name_taken";
+        /// <summary>
+        /// A rename of a type with a <c>renameCost</c> takes <see cref="ServiceErrorDetail.amount"/> of
+        /// <see cref="ServiceErrorDetail.item"/> from the player's own inventory, and the player has fewer. Nothing was
+        /// changed (HTTP 402).
+        /// </summary>
+        public const string RenameItemRequired = "rename_item_required";
+        /// <summary>
+        /// The type's <c>renameCost</c> names an item the catalog cannot take now (<see cref="ServiceErrorDetail.item"/>):
+        /// the studio fixes the catalog or the policy. Nothing was changed (HTTP 409).
+        /// </summary>
+        public const string RenameCostUnavailable = "rename_cost_unavailable";
+        /// <summary>
+        /// The player renamed themselves (or this entity) sooner than the project's <c>renameCooldown</c> allows:
+        /// <see cref="ServiceErrorDetail.until"/> says when they may again. Nothing was changed, nothing was taken (HTTP 409).
+        /// </summary>
+        public const string RenameCooldown = "rename_cooldown";
+        /// <summary>
+        /// The project does not let players find each other by name (<c>players.findByName</c> in the access policy): use a
+        /// friend code (HTTP 403).
+        /// </summary>
+        public const string FindByNameOff = "find_by_name_off";
+        /// <summary>
+        /// A studio freeing a name its holder goes by now: only an old name kept after a rename is freed; rename the
+        /// holder instead (HTTP 409).
+        /// </summary>
+        public const string NameInUse = "name_in_use";
         /// <summary>
         /// A stat kept per player written through an entity's stats, or one kept per an entity type written through the
         /// player's or another type's. <see cref="ServiceErrorDetail.index"/>, <see cref="ServiceErrorDetail.name"/> and

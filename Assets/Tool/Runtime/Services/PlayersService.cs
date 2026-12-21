@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace PurrNet.Services
 {
@@ -32,6 +34,16 @@ namespace PurrNet.Services
         /// </summary>
         public PlayerEntityReader Entity(string playerId, string type, string entityId) =>
             new PlayerEntityReader(_http, playerId, type, entityId, PlayerEntitiesService.EntityPath(PlayerPath(playerId) + "/entities", type, entityId));
+
+        /// <summary>
+        /// The player who goes by exactly <paramref name="displayName"/> now (case, look-alike forms and invisible
+        /// characters aside), for "add a friend by name". Only where the studio turned it on (<c>players.findByName</c>
+        /// with <c>uniqueNames</c>); otherwise <see cref="PlayerDataErrors.FindByNameOff"/>, and players find each other by
+        /// friend code. Nobody by that name is <see cref="PlayerDataErrors.NotFound"/>. Counts against
+        /// <see cref="PlayerDataLimits.NameLookupsPerMinute"/>.
+        /// </summary>
+        public Task<HttpResult<NamedPlayer>> FindByNameAsync(string displayName, CancellationToken cancellationToken = default) =>
+            _http.GetAsync<NamedPlayer>(BasePath + "/by-name/" + Uri.EscapeDataString(NameQuery.Require(displayName, nameof(displayName))), cancellationToken);
 
         static string PlayerPath(string playerId)
         {

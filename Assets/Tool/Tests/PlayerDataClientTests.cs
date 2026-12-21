@@ -1675,6 +1675,142 @@ namespace PurrNet.Services.Tests
         }
 
         [Test]
+        public async Task AServerRenameSendsChargeOnlyWhenItAsksToChargeThePlayer()
+        {
+            var http = new RecordingHttp { response = "{\"id\":\"" + Hero + "\",\"type\":\"heroes\",\"name\":\"Bea\",\"createdAt\":\"t\"}" };
+            var entities = new PlayerServerClient(http).Entities("steam:1");
+
+            await entities.RenameAsync("heroes", Hero, "Bea", charge: true);
+            Assert.AreEqual(("PATCH", "/api/server/players/steam%3A1/entities/heroes/" + Hero), (http.method, http.path));
+            CollectionAssert.AreEquivalent(new[] { "name", "charge" }, http.body.Properties().Select(p => p.Name));
+            Assert.IsTrue((bool)http.body["charge"]);
+
+            // Left false, nothing but the name is sent: what a player's client sends too.
+            await entities.RenameAsync("heroes", Hero, "Bea", charge: false);
+            CollectionAssert.AreEquivalent(new[] { "name" }, http.body.Properties().Select(p => p.Name));
+        }
+
+        [Test]
+        public async Task APlayerChecksANameBeforeUsingItAsTheirDisplayNameOrAnEntitysName()
+        {
+            var http = new RecordingHttp { response = "{\"name\":\"Ash B\",\"unique\":true,\"available\":false}" };
+            var account = new PlayerAccountService(http);
+
+            var check = await account.CheckNameAsync("Ash B");
+            Assert.AreEqual(("GET", "/api/player/name-check?name=Ash%20B"), (http.method, http.path));
+            Assert.IsNull(http.body);
+            Assert.AreEqual(("Ash B", true, false), (check.data.name, check.data.unique, check.data.available));
+
+            await account.CheckNameAsync("Rex&type=x", "pets", Hero);
+            Assert.AreEqual("/api/player/name-check?name=Rex%26type%3Dx&type=pets&entityId=" + Hero, http.path);
+
+            Assert.Throws<ArgumentException>(() => account.CheckNameAsync(" "));
+            Assert.Throws<ArgumentException>(() => account.CheckNameAsync("Rex", "Not A Type"));
+            Assert.Throws<ArgumentException>(() => account.CheckNameAsync("Rex", null, Hero), "an entity id names an entity of a type");
+        }
+
+        [Test]
+        public async Task APlayerFindsAnotherByTheirExactDisplayName()
+        {
+            var http = new RecordingHttp { response = "{\"playerId\":\"device:abc\",\"displayName\":\"Ash B\"}" };
+            var found = await new PlayersService(http).FindByNameAsync("Ash B/..");
+            Assert.AreEqual(("GET", "/api/players/by-name/Ash%20B%2F.."), (http.method, http.path));
+            Assert.AreEqual(("device:abc", "Ash B"), (found.data.playerId, found.data.displayName));
+            Assert.Throws<ArgumentException>(() => new PlayersService(http).FindByNameAsync(new string('a', 65)));
+            Assert.AreEqual("find_by_name_off", PlayerDataErrors.FindByNameOff);
+        }
+
+        [Test]
+        public async Task AServerRenamesAPlayerChargingTheirCooldownOnlyWhenItAsks()
+        {
+            var http = new RecordingHttp { response = "{\"playerId\":\"steam:1\",\"displayName\":\"Bea\"}" };
+            var server = new PlayerServerClient(http);
+
+            var renamed = await server.RenamePlayerAsync("steam:1", "Bea");
+            Assert.AreEqual(("PATCH", "/api/server/players/steam%3A1"), (http.method, http.path));
+            CollectionAssert.AreEquivalent(new[] { "displayName" }, http.body.Properties().Select(p => p.Name));
+            Assert.AreEqual("Bea", renamed.data.displayName);
+
+            await server.RenamePlayerAsync("steam:1", "Bea", charge: true);
+            Assert.IsTrue((bool)http.body["charge"]);
+            Assert.Throws<ArgumentException>(() => server.RenamePlayerAsync("steam:1", ""));
+            Assert.Throws<ArgumentException>(() => server.RenamePlayerAsync("not an id", "Bea"));
+        }
+
+        [Test]
+        public async Task AServerSeesWhoHoldsANameAndFreesOneKeptAfterARename()
+        {
+            var http = new RecordingHttp
+            {
+                response = "{\"pool\":\"players\",\"holder\":{\"playerId\":\"steam:1\",\"entityId\":null,\"reservedUntil\":\"2026-12-22T00:00:00.000Z\"}}",
+            };
+            var server = new PlayerServerClient(http);
+
+            var held = await server.GetNameHolderAsync("Ash B");
+            Assert.AreEqual(("GET", "/api/server/names?name=Ash%20B"), (http.method, http.path));
+            Assert.AreEqual(("players", "steam:1", (string)null, "2026-12-22T00:00:00.000Z"),
+                (held.data.pool, held.data.holder.playerId, held.data.holder.entityId, held.data.holder.reservedUntil));
+
+            await server.GetNameHolderAsync("Rex", "pets");
+            Assert.AreEqual("/api/server/names?name=Rex&type=pets", http.path);
+
+            http.response = "{\"pool\":\"type:pets\",\"released\":true}";
+            var freed = await server.ReleaseNameAsync("Rex", "pets");
+            Assert.AreEqual(("DELETE", "/api/server/names?name=Rex&type=pets"), (http.method, http.path));
+            Assert.IsNull(http.body);
+            Assert.IsTrue(freed.data.released);
+            Assert.Throws<ArgumentException>(() => server.ReleaseNameAsync("Rex", "Not A Type"));
+            Assert.AreEqual("name_in_use", PlayerDataErrors.NameInUse);
+        }
+
+        [Test]
+        public void ARenameCooldownSaysWhenThePlayerMayRenameAgain()
+        {
+            var early = Parse<PlayerEntity>(409, false, "{\"error\":\"wait\",\"code\":\"rename_cooldown\",\"until\":\"2026-12-21T13:00:00.000Z\"}");
+            Assert.AreEqual(PlayerDataErrors.RenameCooldown, early.errorCode);
+            Assert.IsNotNull(early.errorDetail, "until alone is a detail");
+            Assert.AreEqual("2026-12-21T13:00:00.000Z", early.errorDetail.until);
+
+            // Only a time passes: nothing else of an answer reaches the game this way.
+            Assert.IsNull(Parse<PlayerEntity>(409, false, "{\"error\":\"x\",\"code\":\"rename_cooldown\",\"until\":\"<b>soon</b>\"}").errorDetail);
+        }
+
+        [Test]
+        public void AnExportShowsTheNamesAPlayerAndTheirEntitiesHoldAndWhenTheyLastRenamed()
+        {
+            var export = JsonConvert.DeserializeObject<PlayerDataExport>(
+                "{\"player\":{\"playerId\":\"device:abc\",\"displayName\":\"Ember\",\"renamedAt\":\"2026-12-21T12:00:00.000Z\","
+                + "\"nameClaims\":[{\"pool\":\"players\",\"key\":\"ash\",\"entityId\":\":player\",\"claimedAt\":\"t\",\"reservedUntil\":\"u\"}]},"
+                + "\"entities\":[{\"entityId\":\"" + Hero + "\",\"renamedAt\":\"r\"}],"
+                + "\"entityNames\":[{\"pool\":\"type:pets\",\"key\":\"rex\",\"entityId\":\"" + Hero + "\",\"claimedAt\":\"t\",\"reservedUntil\":null}]}");
+            Assert.AreEqual("2026-12-21T12:00:00.000Z", export.player.renamedAt);
+            Assert.AreEqual(("ash", "u"), (export.player.nameClaims[0].key, export.player.nameClaims[0].reservedUntil));
+            Assert.AreEqual("r", export.entities[0].renamedAt);
+            Assert.AreEqual(("type:pets", Hero), (export.entityNames[0].pool, export.entityNames[0].entityId));
+        }
+
+        [Test]
+        public void ATakenNameAndAMissingRenameItemAreReadWithWhatTheyNamed()
+        {
+            var taken = Parse<PlayerEntity>(409, false, "{\"error\":\"taken\",\"code\":\"name_taken\",\"field\":\"name\",\"pool\":\"type:heroes\"}");
+            Assert.AreEqual(PlayerDataErrors.NameTaken, taken.errorCode);
+            Assert.AreEqual(("name", "type:heroes"), (taken.errorDetail.field, taken.errorDetail.pool));
+
+            var unpaid = Parse<PlayerEntity>(402, false, "{\"error\":\"pay\",\"code\":\"rename_item_required\",\"item\":\"name-change\",\"amount\":2}");
+            Assert.AreEqual(PlayerDataErrors.RenameItemRequired, unpaid.errorCode);
+            Assert.AreEqual(("name-change", (long?)2), (unpaid.errorDetail.item, unpaid.errorDetail.amount));
+            Assert.AreEqual("rename_cost_unavailable", PlayerDataErrors.RenameCostUnavailable);
+
+            // Only a pool's name passes: nothing else of an answer reaches the game this way.
+            var odd = Parse<PlayerEntity>(409, false, "{\"error\":\"x\",\"code\":\"name_taken\",\"field\":\"name\",\"pool\":\"type:<b>x</b>\"}");
+            Assert.IsNull(odd.errorDetail.pool);
+            Assert.AreEqual("group:living", Parse<PlayerEntity>(409, false, "{\"error\":\"x\",\"code\":\"name_taken\",\"pool\":\"group:living\"}").errorDetail.pool);
+            // A display name taken by another player: the players' own pool.
+            Assert.AreEqual("players", Parse<PlayerExportProfile>(409, false, "{\"error\":\"x\",\"code\":\"name_taken\",\"field\":\"displayName\",\"pool\":\"players\"}").errorDetail.pool);
+            Assert.IsNull(Parse<PlayerEntity>(409, false, "{\"error\":\"x\",\"code\":\"name_taken\",\"pool\":\"playersx\"}").errorDetail);
+        }
+
+        [Test]
         public async Task TheEntityTypesAreListedAtTheRootOfTheEntityRoutesForThePlayerAndTheServer()
         {
             var http = new RecordingHttp

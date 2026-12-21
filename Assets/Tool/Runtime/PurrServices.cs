@@ -338,7 +338,11 @@ namespace PurrNet.Services
             _purchases = new PlayerPurchasesService(backendHttp);
             WatchPlayerForPurchases();
             _functions = new FunctionsService(backendHttp);
-            _account = new PlayerAccountService(backendHttp) { signOutSession = session => _backendAuth?.LogoutIf(session) };
+            _account = new PlayerAccountService(backendHttp)
+            {
+                signOutSession = session => _backendAuth?.LogoutIf(session),
+                nameChanged = (session, name) => _backendAuth?.RenamedIf(session, name),
+            };
             _dataSharing = new DataSharingService(_http);
 
             _lobbies = new LobbyService(

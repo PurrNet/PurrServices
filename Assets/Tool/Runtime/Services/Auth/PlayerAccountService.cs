@@ -57,6 +57,12 @@ namespace PurrNet.Services
         /// </summary>
         internal Action<string> signOutSession;
 
+        /// <summary>
+        /// Set by <see cref="PurrServices"/>: told the session a rename was sent with and the name the service kept, so
+        /// the sign-in's <c>displayName</c> follows it.
+        /// </summary>
+        internal Action<string, string> nameChanged;
+
         public async Task<HttpResult<PlayerDeleteResult>> DeleteAsync(CancellationToken cancellationToken = default)
         {
             var session = _http.sessionToken;
@@ -73,13 +79,37 @@ namespace PurrNet.Services
         /// Changes the signed-in player's display name (1-64 characters; control characters are removed), the name
         /// leaderboards and friends show from the player's next stats or leaderboard request. Only a backend that signs
         /// players in itself (a standalone backend) owns the name: with PurrNet sign-in the service answers 501 and the
-        /// name is the PurrNet account's.
+        /// name is the PurrNet account's. Where the project keeps names unique, a name another player holds is
+        /// <see cref="PlayerDataErrors.NameTaken"/>. On success <c>PurrServices.backendAuth.displayName</c> is the name
+        /// the service kept (the answer's <see cref="PlayerExportProfile.displayName"/>).
         /// </summary>
-        public Task<HttpResult<PlayerExportProfile>> SetDisplayNameAsync(string displayName, CancellationToken cancellationToken = default)
+        public async Task<HttpResult<PlayerExportProfile>> SetDisplayNameAsync(string displayName, CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(displayName) || displayName.Length > 64)
                 throw new ArgumentException("A display name is 1-64 characters", nameof(displayName));
-            return _http.PatchAsync<PlayerExportProfile>(PlayerPath, new System.Collections.Generic.Dictionary<string, string> { ["displayName"] = displayName }, cancellationToken);
+            var session = _http.sessionToken;
+            var result = await _http.PatchAsync<PlayerExportProfile>(PlayerPath, new System.Collections.Generic.Dictionary<string, string> { ["displayName"] = displayName }, cancellationToken);
+            if (result.success && result.data != null) nameChanged?.Invoke(session, result.data.displayName);
+            return result;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="name"/> is free for the signed-in player now: as their display name, or with
+        /// <paramref name="entityType"/> as a name of one of their entities of that type (<paramref name="entityId"/>: the
+        /// entity being renamed, whose own name counts as free). For a name field that says "taken" before the player
+        /// submits; the rename itself can still be <see cref="PlayerDataErrors.NameTaken"/> if someone is quicker. Never says
+        /// who holds a name. Counts against <see cref="PlayerDataLimits.NameLookupsPerMinute"/> (shared with
+        /// <see cref="PlayersService.FindByNameAsync"/>) only where names are unique.
+        /// </summary>
+        public Task<HttpResult<NameCheck>> CheckNameAsync(string name, string entityType = null, string entityId = null, CancellationToken cancellationToken = default)
+        {
+            var query = NameQuery.Of(name, entityType, nameof(name));
+            if (entityId != null)
+            {
+                if (entityType == null) throw new ArgumentException("An entity id names an entity of a type: pass entityType too", nameof(entityId));
+                query += "&entityId=" + PlayerEntityTypes.RequireId(entityId, nameof(entityId));
+            }
+            return _http.GetAsync<NameCheck>(PlayerPath + "/name-check" + query, cancellationToken);
         }
 
         public Task<HttpResult<PlayerDataExport>> ExportAsync(CancellationToken cancellationToken = default) =>
