@@ -113,4 +113,27 @@ public class BuildSceneCacheTests
         Assert.IsNull(BuildSceneCache.WithIndex(null, 5));
         Assert.AreEqual("{\"index\":5,\"path\":\"a\"}", BuildSceneCache.WithIndex("{\"index\":-1,\"path\":\"a\"}", 5));
     }
+
+    [Test]
+    public void OnlyAWholeDescriptionCountsAsFull()
+    {
+        Assert.IsFalse(BuildSceneCache.HasFull(_path));
+        Assert.IsFalse(BuildSceneCache.HasFull(""));
+
+        BuildSceneCache.Keep(_path, Described(Hash), new List<string>(), Blobs(), true);
+        Assert.IsTrue(BuildSceneCache.Has(_path));
+        Assert.IsFalse(BuildSceneCache.HasFull(_path));
+
+        BuildSceneCache.Keep(_path, Described(Hash), new List<string>(), Blobs(), false);
+        Assert.IsTrue(BuildSceneCache.HasFull(_path));
+    }
+
+    [Test]
+    public void ADescriptionWithoutAPlaceInTheBuildIsReadBackAsIs()
+    {
+        BuildSceneCache.Keep(_path, Described(Hash), new List<string>(), Blobs(), false);
+
+        Assert.IsTrue(BuildSceneCache.TryRead(_path, -1, out var entry));
+        Assert.AreEqual(Described(Hash), entry.scene);
+    }
 }

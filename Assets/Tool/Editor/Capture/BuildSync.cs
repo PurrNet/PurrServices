@@ -11,6 +11,7 @@ using PurrNet.Transports;
 using UnityEditor;
 using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -95,6 +96,59 @@ namespace PurrNet.Services.Editor.Capture
             return scenes;
         }
 
+        internal static void DescribeUnseen(string[] buildScenes, bool development)
+        {
+            if (!Application.isBatchMode || development)
+                return;
+            if (!dryRun && (!PurrServicesProjectLink.isBuildLinked ||
+                            BuildSyncWanted.Read(PurrServicesProjectLink.buildProjectId) == false))
+                return;
+
+            var paths = new List<string>();
+            if (buildScenes != null)
+                paths.AddRange(buildScenes);
+            paths.AddRange(AddressableScenes());
+            var describer = new SceneDescriber();
+            foreach (var path in paths)
+            {
+                var scene = default(Scene);
+                bool opened = false;
+                try
+                {
+                    if (string.IsNullOrEmpty(path) || !File.Exists(path) || BuildSceneCache.HasFull(path))
+                        continue;
+                    scene = SceneManager.GetSceneByPath(path);
+                    if (!scene.IsValid() || !scene.isLoaded)
+                    {
+                        scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
+                        opened = true;
+                    }
+                    else if (scene.isDirty)
+                        continue;
+                    var managers = new List<string>();
+                    string json = DescribeScene(describer, scene, -1, false, managers);
+                    BuildSceneCache.Keep(path, json, managers, describer.blobs, false);
+                }
+                catch (Exception)
+                {
+                }
+                finally
+                {
+                    describer.blobs.Clear();
+                    if (opened && scene.IsValid())
+                    {
+                        try
+                        {
+                            EditorSceneManager.CloseScene(scene, true);
+                        }
+                        catch (Exception)
+                        {
+                        }
+                    }
+                }
+            }
+        }
+
         static string BuildOf(BuildReport report)
         {
             try
@@ -139,7 +193,10 @@ namespace PurrNet.Services.Editor.Capture
         public void OnProcessScene(Scene scene, BuildReport report)
         {
             if (report == null)
+            {
+                BuildSceneCache.DescribeForContent(scene);
                 return;
+            }
             if (_describer == null || _sceneTime == null)
             {
                 BuildSceneCache.Describe(scene);
@@ -574,7 +631,7 @@ namespace PurrNet.Services.Editor.Capture
                     if (entries == null || !entries.isArray)
                         continue;
 
-                    lists.BeginObject().Prop("kind", kind).Prop("path", listPath).Key("entries").BeginArray();
+                    lists.BeginObject().Prop("kind", kind).Prop("path", listPath).Prop("guid", listGuid).Key("entries").BeginArray();
                     for (int i = 0; i < entries.arraySize; i++)
                     {
                         string guid = guidOf(entries.GetArrayElementAtIndex(i));
@@ -673,6 +730,14 @@ namespace PurrNet.Services.Editor.Capture
             try
             {
                 BuildSync.SetBuildScenes(buildPlayerContext.BuildPlayerOptions.scenes);
+            }
+            catch (Exception)
+            {
+            }
+            try
+            {
+                var options = buildPlayerContext.BuildPlayerOptions;
+                BuildSync.DescribeUnseen(options.scenes, (options.options & BuildOptions.Development) != 0);
             }
             catch (Exception)
             {

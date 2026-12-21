@@ -394,8 +394,9 @@ namespace PurrNet.Services.Editor.Capture
                 }
                 if (scenes.Count > 0 && BuildPipeline.isBuildingPlayer)
                 {
-                    scenesWait = true;
-                    scenes.Clear();
+                    int before = scenes.Count;
+                    scenes.RemoveAll(scene => !Loaded(scene.path) && !BuildSceneCache.HasFull(scene.path));
+                    scenesWait = scenes.Count < before;
                 }
                 var remaining = Remaining(queue, done, build);
                 if (remaining.Count == 0 && scenes.Count == 0)
@@ -409,7 +410,8 @@ namespace PurrNet.Services.Editor.Capture
                 while (described < total && described < DescribeChunk)
                 {
                     bool isScene = described >= remaining.Count;
-                    bool opens = isScene && !Loaded(scenes[described - remaining.Count].path);
+                    bool opens = isScene && !Loaded(scenes[described - remaining.Count].path) &&
+                                 !BuildSceneCache.HasFull(scenes[described - remaining.Count].path);
                     while (!dry && !Application.isBatchMode && !MayWork(opens))
                     {
                         Report(described, total, Waiting);
@@ -734,18 +736,30 @@ namespace PurrNet.Services.Editor.Capture
             try
             {
                 scene = SceneManager.GetSceneByPath(entry.path);
-                if (!scene.IsValid() || !scene.isLoaded)
-                {
-                    opening = true;
-                    scene = EditorSceneManager.OpenScene(entry.path, OpenSceneMode.Additive);
-                    opening = false;
-                    opened = true;
-                }
+                bool loaded = scene.IsValid() && scene.isLoaded;
                 var managers = new List<string>();
-                string unplaced = BuildSync.DescribeScene(_describer, scene, -1, false, managers);
-                string json = BuildSceneCache.WithIndex(unplaced, entry.index) ?? unplaced;
-                if (entry.index >= 0 && !BuildSceneCache.Has(entry.path))
-                    BuildSceneCache.Keep(entry.path, unplaced, managers, _describer.blobs, false);
+                string json;
+                if (!loaded && BuildSceneCache.TryRead(entry.path, entry.index, out var cached) && !cached.partial)
+                {
+                    json = cached.scene;
+                    managers.AddRange(cached.managers);
+                    foreach (var kept in cached.blobs)
+                        _describer.blobs[kept.hash] = (kept.kind, kept.data);
+                }
+                else
+                {
+                    if (!loaded)
+                    {
+                        opening = true;
+                        scene = EditorSceneManager.OpenScene(entry.path, OpenSceneMode.Additive);
+                        opening = false;
+                        opened = true;
+                    }
+                    string unplaced = BuildSync.DescribeScene(_describer, scene, -1, false, managers);
+                    json = BuildSceneCache.WithIndex(unplaced, entry.index) ?? unplaced;
+                    if (!BuildSceneCache.HasFull(entry.path))
+                        BuildSceneCache.Keep(entry.path, unplaced, managers, _describer.blobs, false);
+                }
                 blob = _describer.Keep("scene", Encoding.UTF8.GetBytes(json)) ?? "";
                 KeepDescribed(folder);
                 if (blob.Length > 0 && managers.Count > 0)

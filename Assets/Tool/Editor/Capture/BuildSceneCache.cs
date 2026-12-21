@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
+using PurrNet.Transports;
 using UnityEditor;
 #if UNITY_7000_0_OR_NEWER
 using UnityEditor.Build.Content;
@@ -108,7 +109,36 @@ namespace PurrNet.Services.Editor.Capture
 
         internal static void Describe(Scene scene)
         {
-            if (!Listening(out bool full) || string.IsNullOrEmpty(scene.path))
+            if (Listening(out bool full))
+                Describe(scene, full);
+        }
+
+        internal static void DescribeForContent(Scene scene)
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+                return;
+            if (_listening)
+            {
+                Describe(scene, _full);
+                return;
+            }
+            try
+            {
+                if (!PurrServicesProjectLink.isBuildLinked && !BuildSync.dryRun)
+                    return;
+                if (!BuildSync.dryRun && BuildSyncWanted.Read(PurrServicesProjectLink.buildProjectId) == false)
+                    return;
+            }
+            catch (Exception)
+            {
+                return;
+            }
+            Describe(scene, true);
+        }
+
+        static void Describe(Scene scene, bool full)
+        {
+            if (string.IsNullOrEmpty(scene.path))
                 return;
             _time.Start();
             try
@@ -116,7 +146,7 @@ namespace PurrNet.Services.Editor.Capture
                 string folder = EntryFolder(Key(scene.path));
                 bool known = Directory.Exists(folder);
                 bool fully = full && (Application.isBatchMode || _time.Elapsed.TotalSeconds < BuildSync.SceneBudgetSeconds);
-                if (known && !fully)
+                if (known && (!fully || !File.Exists(Path.Combine(folder, PartialFile))))
                     return;
 
                 var describer = new SceneDescriber();
@@ -228,6 +258,28 @@ namespace PurrNet.Services.Editor.Capture
             try
             {
                 return !string.IsNullOrEmpty(scenePath) && File.Exists(Path.Combine(EntryFolder(Key(scenePath)), SceneFile));
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        internal static bool HasFull(string scenePath)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(scenePath))
+                    return false;
+                string folder = EntryFolder(Key(scenePath));
+                if (!File.Exists(Path.Combine(folder, SceneFile)) || File.Exists(Path.Combine(folder, PartialFile)))
+                    return false;
+                foreach (var line in ReadLines(Path.Combine(folder, BlobsFile)))
+                {
+                    if (!File.Exists(Path.Combine(BlobFolder, line.Split('\t')[0])))
+                        return false;
+                }
+                return true;
             }
             catch (Exception)
             {
