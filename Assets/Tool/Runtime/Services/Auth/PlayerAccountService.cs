@@ -57,6 +57,12 @@ namespace PurrNet.Services
         /// </summary>
         internal Action<string> signOutSession;
 
+        /// <summary>
+        /// Set by <see cref="PurrServices"/>: told the session a rename was sent with and the name the service kept, so
+        /// the sign-in's <c>displayName</c> follows it.
+        /// </summary>
+        internal Action<string, string> nameChanged;
+
         public async Task<HttpResult<PlayerDeleteResult>> DeleteAsync(CancellationToken cancellationToken = default)
         {
             var session = _http.sessionToken;
@@ -73,13 +79,18 @@ namespace PurrNet.Services
         /// Changes the signed-in player's display name (1-64 characters; control characters are removed), the name
         /// leaderboards and friends show from the player's next stats or leaderboard request. Only a backend that signs
         /// players in itself (a standalone backend) owns the name: with PurrNet sign-in the service answers 501 and the
-        /// name is the PurrNet account's.
+        /// name is the PurrNet account's. Where the project keeps names unique, a name another player holds is
+        /// <see cref="PlayerDataErrors.NameTaken"/>. On success <c>PurrServices.backendAuth.displayName</c> is the name
+        /// the service kept (the answer's <see cref="PlayerExportProfile.displayName"/>).
         /// </summary>
-        public Task<HttpResult<PlayerExportProfile>> SetDisplayNameAsync(string displayName, CancellationToken cancellationToken = default)
+        public async Task<HttpResult<PlayerExportProfile>> SetDisplayNameAsync(string displayName, CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(displayName) || displayName.Length > 64)
                 throw new ArgumentException("A display name is 1-64 characters", nameof(displayName));
-            return _http.PatchAsync<PlayerExportProfile>(PlayerPath, new System.Collections.Generic.Dictionary<string, string> { ["displayName"] = displayName }, cancellationToken);
+            var session = _http.sessionToken;
+            var result = await _http.PatchAsync<PlayerExportProfile>(PlayerPath, new System.Collections.Generic.Dictionary<string, string> { ["displayName"] = displayName }, cancellationToken);
+            if (result.success && result.data != null) nameChanged?.Invoke(session, result.data.displayName);
+            return result;
         }
 
         public Task<HttpResult<PlayerDataExport>> ExportAsync(CancellationToken cancellationToken = default) =>
