@@ -140,14 +140,16 @@ namespace PurrNet.Services
         /// <summary>For <c>import_invalid</c>: what is wrong with the staged account.</summary>
         public List<LegacyImportProblem> problems;
         /// <summary>
-        /// For <c>name_taken</c>: the pool of unique names the name is taken in, <c>type:&lt;entity type&gt;</c> or
-        /// <c>group:&lt;name group&gt;</c>.
+        /// For <c>name_taken</c>: the pool of unique names the name is taken in, <c>players</c> (display names),
+        /// <c>type:&lt;entity type&gt;</c> or <c>group:&lt;name group&gt;</c>.
         /// </summary>
         public string pool;
         /// <summary>For <c>rename_item_required</c>: how many of <see cref="item"/> a rename takes.</summary>
         public long? amount;
+        /// <summary>For <c>rename_cooldown</c>: when the player may rename again (ISO 8601, UTC).</summary>
+        public string until;
 
-        internal bool isEmpty => pool == null && amount == null
+        internal bool isEmpty => pool == null && amount == null && until == null
                                  && index == null && key == null && version == null && limit == null && maxBytes == null && field == null && allowed == null
                                  && name == null && min == null && max == null && maxChange == null && parameter == null && mode == null
                                  && type == null && entity == null && item == null && maxStack == null && price == null
@@ -428,6 +430,9 @@ namespace PurrNet.Services
                 if (detail.resetsAt != null && (detail.resetsAt.Length > 40
                         || !DateTimeOffset.TryParse(detail.resetsAt, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out _)))
                     detail.resetsAt = null;
+                if (detail.until != null && (detail.until.Length > 40
+                        || !DateTimeOffset.TryParse(detail.until, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out _)))
+                    detail.until = null;
                 if (detail.legacyId != null && !LegacyImportName.IsValidLegacyId(detail.legacyId)) detail.legacyId = null;
                 if (detail.problems != null) detail.problems = SanitizeProblems(detail.problems);
                 if (detail.pool != null && !IsNamePool(detail.pool)) detail.pool = null;
@@ -444,7 +449,8 @@ namespace PurrNet.Services
 
         /// <summary>A pool of unique names as the service names one: <c>type:</c> or <c>group:</c> and an entity type's shape.</summary>
         static bool IsNamePool(string pool) =>
-            (pool.StartsWith("type:", StringComparison.Ordinal) && PlayerEntityTypes.IsValidType(pool.Substring(5)))
+            pool == "players"
+            || (pool.StartsWith("type:", StringComparison.Ordinal) && PlayerEntityTypes.IsValidType(pool.Substring(5)))
             || (pool.StartsWith("group:", StringComparison.Ordinal) && PlayerEntityTypes.IsValidType(pool.Substring(6)));
 
         // At most 50 problems, each with a short path, a lower-case code and a bounded message; anything else is dropped.

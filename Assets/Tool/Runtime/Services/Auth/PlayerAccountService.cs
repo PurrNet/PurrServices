@@ -93,6 +93,25 @@ namespace PurrNet.Services
             return result;
         }
 
+        /// <summary>
+        /// Whether <paramref name="name"/> is free for the signed-in player now: as their display name, or with
+        /// <paramref name="entityType"/> as a name of one of their entities of that type (<paramref name="entityId"/>: the
+        /// entity being renamed, whose own name counts as free). For a name field that says "taken" before the player
+        /// submits; the rename itself can still be <see cref="PlayerDataErrors.NameTaken"/> if someone is quicker. Never says
+        /// who holds a name. Counts against <see cref="PlayerDataLimits.NameLookupsPerMinute"/> (shared with
+        /// <see cref="PlayersService.FindByNameAsync"/>) only where names are unique.
+        /// </summary>
+        public Task<HttpResult<NameCheck>> CheckNameAsync(string name, string entityType = null, string entityId = null, CancellationToken cancellationToken = default)
+        {
+            var query = NameQuery.Of(name, entityType, nameof(name));
+            if (entityId != null)
+            {
+                if (entityType == null) throw new ArgumentException("An entity id names an entity of a type: pass entityType too", nameof(entityId));
+                query += "&entityId=" + PlayerEntityTypes.RequireId(entityId, nameof(entityId));
+            }
+            return _http.GetAsync<NameCheck>(PlayerPath + "/name-check" + query, cancellationToken);
+        }
+
         public Task<HttpResult<PlayerDataExport>> ExportAsync(CancellationToken cancellationToken = default) =>
             _http.GetAsync<PlayerDataExport>(PlayerPath + "/export", cancellationToken);
 

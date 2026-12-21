@@ -207,6 +207,11 @@ namespace PurrNet.Services
         public const int LookupsPerMinute = 60;
         /// <summary>Friend code lookups one player may make per minute, on top of their requests (<see cref="PlayerDataErrors.RateLimited"/>).</summary>
         public const int FriendCodeLookupsPerMinute = 20;
+        /// <summary>
+        /// Name checks and finds by name one player may make per minute together, where names are unique, on top of their
+        /// requests (<see cref="PlayerDataErrors.RateLimited"/>).
+        /// </summary>
+        public const int NameLookupsPerMinute = 30;
         /// <summary>Products one catalog may define (<see cref="PlayerDataErrors.InvalidItems"/>; checked before sending).</summary>
         public const int MaxProducts = 50;
         /// <summary>Characters of a product's <see cref="ProductDefinition.title"/> (checked before sending).</summary>
