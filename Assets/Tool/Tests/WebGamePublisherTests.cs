@@ -1,0 +1,253 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using Newtonsoft.Json.Linq;
+using NUnit.Framework;
+using PurrNet.Services.Editor;
+using UnityEditor;
+
+namespace PurrNet.Services.Tests
+{
+    /// <summary>What Publish Web Game sends to the website, and what it makes of the answers.</summary>
+    public class WebGamePublisherTests
+    {
+        const int Chunk = 8;
+
+        readonly List<WebGamePublisher.Request> _sent = new List<WebGamePublisher.Request>();
+        readonly List<int> _waits = new List<int>();
+        readonly Dictionary<string, byte[]> _uploaded = new Dictionary<string, byte[]>();
+        Func<WebGamePublisher.Request, WebGamePublisher.Response> _before;
+        Func<WebGamePublisher.Request, Task<WebGamePublisher.Response>> _send;
+        Func<int, Task> _wait;
+        string _folder, _notes, _session;
+        int _games;
+
+        static WebGamePublisher.Response Json(int status, object body) =>
+            new WebGamePublisher.Response { status = status, text = JToken.FromObject(body).ToString() };
+
+        [SetUp]
+        public void SetUp()
+        {
+            _sent.Clear();
+            _waits.Clear();
+            _uploaded.Clear();
+            _before = null;
+            _games = 0;
+            _send = WebGamePublisher.send;
+            _wait = WebGamePublisher.wait;
+            _notes = File.Exists(WebGamePublisher.NotePath) ? File.ReadAllText(WebGamePublisher.NotePath) : null;
+            File.Delete(WebGamePublisher.NotePath);
+            _session = EditorPrefs.HasKey(PurrBackendEditor.sessionPref) ? EditorPrefs.GetString(PurrBackendEditor.sessionPref) : null;
+            EditorPrefs.SetString(PurrBackendEditor.sessionPref, "pes_test");
+            WebGamePublisher.send = request =>
+            {
+                _sent.Add(request);
+                return Task.FromResult(_before?.Invoke(request) ?? Website(request));
+            };
+            WebGamePublisher.wait = seconds =>
+            {
+                _waits.Add(seconds);
+                return Task.CompletedTask;
+            };
+            _folder = Path.Combine(Path.GetTempPath(), "purr-web-game-" + Guid.NewGuid().ToString("N"));
+            Write("index.html", "page");
+            Write("Build/game.data", "twenty bytes of data");
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            WebGamePublisher.send = _send;
+            WebGamePublisher.wait = _wait;
+            if (_notes == null) File.Delete(WebGamePublisher.NotePath); else File.WriteAllText(WebGamePublisher.NotePath, _notes);
+            if (_session == null) EditorPrefs.DeleteKey(PurrBackendEditor.sessionPref); else EditorPrefs.SetString(PurrBackendEditor.sessionPref, _session);
+            Directory.Delete(_folder, true);
+        }
+
+        void Write(string path, string text)
+        {
+            var full = Path.Combine(_folder, path);
+            Directory.CreateDirectory(Path.GetDirectoryName(full));
+            File.WriteAllText(full, text);
+        }
+
+        static JObject Body(WebGamePublisher.Request request) => JObject.Parse(Encoding.UTF8.GetString(request.body));
+
+        IEnumerable<WebGamePublisher.Request> Begins => _sent.Where(r => r.url.EndsWith("/api/web-games"));
+
+        // The website's side of a publish, with 8-byte chunks.
+        WebGamePublisher.Response Website(WebGamePublisher.Request request)
+        {
+            if (request.url.EndsWith("/api/web-games"))
+            {
+                var body = Body(request);
+                var updating = body["gameId"].Type != JTokenType.Null;
+                var temporary = body["projectId"].Type == JTokenType.Null;
+                var files = body["files"].Select((f, i) => new { idx = i, path = (string)f["path"], size = (long)f["size"], chunks = (int)Math.Max(1, ((long)f["size"] + Chunk - 1) / Chunk) });
+                return Json(200, new { gameId = updating ? (string)body["gameId"] : "game" + ++_games, buildId = "b1", uploadToken = "wgu_1", manageToken = temporary && !updating ? "wgm_1" : null, chunkBytes = Chunk, files });
+            }
+            if (request.url.EndsWith("/finish"))
+                return Json(200, new { url = "https://abc.games.test/", temporary = Body(Begins.Last())["projectId"].Type == JTokenType.Null, daysWithoutPlay = 7 });
+            _uploaded[request.url.Substring(request.url.IndexOf("/uploads/", StringComparison.Ordinal))] = request.body;
+            return Json(200, new { ok = true });
+        }
+
+        [Test]
+        public async Task ATemporaryGameIsUploadedWholeAndGivesItsLink()
+        {
+            var done = await WebGamePublisher.PublishAsync(_folder, " My game ");
+
+            Assert.IsTrue(done.ok, done.error);
+            Assert.AreEqual("https://abc.games.test/", done.url);
+            Assert.IsTrue(done.temporary);
+            Assert.AreEqual(7, done.daysWithoutPlay);
+            StringAssert.EndsWith("/keep-game#game=game1&token=wgm_1", done.keepUrl);
+            var begin = Begins.Single();
+            Assert.AreEqual("My game", (string)Body(begin)["title"]);
+            Assert.IsNull(begin.token, "the editor's sign-in is not sent for a game of no project");
+            Assert.IsTrue(_sent.Where(r => r != begin).All(r => r.token == "wgu_1"));
+            var data = string.Concat(Enumerable.Range(0, 3).Select(i => Encoding.UTF8.GetString(_uploaded[$"/uploads/b1/0/{i}"])));
+            Assert.AreEqual("twenty bytes of data", data);
+            Assert.AreEqual("page", Encoding.UTF8.GetString(_uploaded["/uploads/b1/1/0"]));
+        }
+
+        [Test]
+        public async Task AProjectsGameIsPublishedWithTheEditorsSignIn()
+        {
+            var done = await WebGamePublisher.PublishAsync(_folder, "Game", "p1");
+
+            Assert.IsTrue(done.ok, done.error);
+            Assert.IsNull(done.keepUrl);
+            Assert.AreEqual("pes_test", Begins.Single().token);
+            Assert.AreEqual("p1", (string)Body(Begins.Single())["projectId"]);
+        }
+
+        [Test]
+        public async Task AProjectWithoutASignInSendsNothing()
+        {
+            EditorPrefs.DeleteKey(PurrBackendEditor.sessionPref);
+            var done = await WebGamePublisher.PublishAsync(_folder, "Game", "p1");
+            Assert.AreEqual("sign_in_required", done.code);
+            Assert.IsEmpty(_sent);
+        }
+
+        [Test]
+        public async Task PublishingAgainUpdatesTheSameLinkUnlessANewOneIsAskedFor()
+        {
+            await WebGamePublisher.PublishAsync(_folder, "Game");
+            var again = await WebGamePublisher.PublishAsync(_folder, "Game");
+            Assert.AreEqual("game1", (string)Body(Begins.Last())["gameId"]);
+            Assert.AreEqual("wgm_1", (string)Body(Begins.Last())["manageToken"]);
+            StringAssert.Contains("token=wgm_1", again.keepUrl);
+
+            await WebGamePublisher.PublishAsync(_folder, "Game", "p1");
+            Assert.AreEqual(JTokenType.Null, Body(Begins.Last())["gameId"].Type, "a project's game is not the temporary one");
+
+            await WebGamePublisher.PublishAsync(_folder, "Game", newLink: true);
+            Assert.AreEqual(JTokenType.Null, Body(Begins.Last())["gameId"].Type);
+        }
+
+        [Test]
+        public async Task AGameThatIsGoneIsPublishedUnderANewLink()
+        {
+            await WebGamePublisher.PublishAsync(_folder, "Game");
+            _before = r => r.url.EndsWith("/api/web-games") && Body(r)["gameId"].Type != JTokenType.Null ? Json(404, new { error = "gone", code = "game_not_found" }) : null;
+            var done = await WebGamePublisher.PublishAsync(_folder, "Game");
+            Assert.IsTrue(done.ok, done.error);
+            StringAssert.Contains("game=game2", done.keepUrl);
+        }
+
+        [Test]
+        public async Task ARefusalIsTheWebsitesOwnWordsAndIsNotRepeated()
+        {
+            _before = _ => Json(400, new { error = "game.data is 300 MB: at most 200 MB a file", code = "file_too_large" });
+            var done = await WebGamePublisher.PublishAsync(_folder, "Game");
+            Assert.IsFalse(done.ok);
+            Assert.AreEqual("file_too_large", done.code);
+            Assert.AreEqual("game.data is 300 MB: at most 200 MB a file", done.error);
+            Assert.AreEqual(1, _sent.Count);
+        }
+
+        [Test]
+        public async Task ALostConnectionIsTriedAgainAndThenSaysSo()
+        {
+            var lost = 0;
+            _before = r => r.method == "PUT" && lost++ < 2 ? new WebGamePublisher.Response() : null;
+            Assert.IsTrue((await WebGamePublisher.PublishAsync(_folder, "Game")).ok);
+            Assert.AreEqual(2, _waits.Count);
+
+            _before = _ => new WebGamePublisher.Response();
+            Assert.AreEqual("unreachable", (await WebGamePublisher.PublishAsync(_folder, "Game")).code);
+        }
+
+        [Test]
+        public async Task AFolderWithoutABuildIsRefusedBeforeAnythingIsSent()
+        {
+            File.Delete(Path.Combine(_folder, "index.html"));
+            Assert.AreEqual("no_build", (await WebGamePublisher.PublishAsync(_folder, "Game")).code);
+            Assert.IsEmpty(_sent);
+        }
+
+        [Test]
+        public void WhatIsNotPartOfTheGameStaysHere()
+        {
+            Write("Game_BurstDebugInformation_DoNotShip/a.txt", "x");
+            Write("Game_BackUpThisFolder_ButDontShipItWithYourGame/a.txt", "x");
+            Write(".git/config", "x");
+            Write("Thumbs.db", "x");
+            CollectionAssert.AreEqual(new[] { "Build/game.data", "index.html" }, WebGamePublisher.Files(_folder).Select(f => f.path));
+        }
+
+        [Test]
+        public async Task EveryPublishHasItsOwnIdSoALostAnswerMakesNoSecondGame()
+        {
+            var lost = 0;
+            _before = r => r.url.EndsWith("/api/web-games") && lost++ == 0 ? new WebGamePublisher.Response() : null;
+            Assert.IsTrue((await WebGamePublisher.PublishAsync(_folder, "Game", newLink: true)).ok);
+            Assert.IsTrue((await WebGamePublisher.PublishAsync(_folder, "Game", newLink: true)).ok);
+            var ids = Begins.Select(r => (string)Body(r)["requestId"]).ToArray();
+            StringAssert.IsMatch("^[0-9a-f]{64}$", ids[0]);
+            Assert.AreEqual(ids[0], ids[1], "the same request, sent again");
+            Assert.AreNotEqual(ids[1], ids[2]);
+        }
+
+        [Test]
+        public async Task OnlyFilesOfTheBuildAreEverSent()
+        {
+            _before = r => r.url.EndsWith("/api/web-games")
+                ? Json(200, new { gameId = "g", buildId = "b1", uploadToken = "wgu_1", manageToken = "wgm_1", chunkBytes = Chunk, files = new[] { new { idx = 0, path = "../secret.txt", size = 4, chunks = 1 } } })
+                : null;
+            Assert.AreEqual("wrong_plan", (await WebGamePublisher.PublishAsync(_folder, "Game")).code);
+            Assert.AreEqual(1, _sent.Count);
+        }
+
+        [Test]
+        public void ABuildReplacesOnlyWhatPurrNetBuiltThere()
+        {
+            // Someone's own web build, or a website with a Build folder: it looks the same as ours, and may hold more.
+            StringAssert.Contains("was not built by PurrNet", WebGamePublisher.FolderProblem(_folder));
+            StringAssert.Contains("contains this Unity project", WebGamePublisher.FolderProblem("."));
+            Assert.Throws<InvalidOperationException>(() => WebGamePublisher.EmptyFolder(_folder));
+            Assert.IsTrue(File.Exists(Path.Combine(_folder, "Build/game.data")));
+
+            Write(WebGamePublisher.BuildMark, "");
+            Assert.IsNull(WebGamePublisher.FolderProblem(_folder));
+            WebGamePublisher.EmptyFolder(_folder);
+            CollectionAssert.AreEqual(new[] { WebGamePublisher.BuildMark }, Directory.EnumerateFileSystemEntries(_folder).Select(Path.GetFileName), "a build that fails can be repeated");
+            Assert.IsEmpty(WebGamePublisher.Files(_folder), "the mark is not part of the game");
+
+            // Set up again as a build, for the deletion of nested folders.
+            Write("Build/deep/er/game.data", "x");
+            WebGamePublisher.EmptyFolder(_folder);
+            Assert.IsFalse(Directory.Exists(Path.Combine(_folder, "Build")));
+
+            var missing = Path.Combine(_folder, "new");
+            Assert.IsNull(WebGamePublisher.FolderProblem(missing));
+            WebGamePublisher.EmptyFolder(missing);
+            Assert.IsTrue(File.Exists(Path.Combine(missing, WebGamePublisher.BuildMark)));
+        }
+    }
+}

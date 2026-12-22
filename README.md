@@ -12,6 +12,7 @@ Unity client package for PurrNet's lobby and matchmaking backend services. Provi
 - **Chat** - Send and receive chat messages within lobbies
 - **Competitive matchmaking** - Party tickets, ready checks, skill/latency queues, private admission credentials, and dedicated or player-hosted assignments
 - **Trusted server client** - Allocation claims/renewal, connection publication, admission verification, results and failed-game recovery
+- **Web game hosting** - `Tools > PurrNet > Publish Web Game` builds your game for the web and gives you a link anyone can play it from
 - **Debug GUI** - Built-in debug UI for testing all services at runtime
 
 ## Installation
