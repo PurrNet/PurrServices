@@ -90,6 +90,8 @@ namespace PurrNet.Services.Editor
             [JsonProperty("name")] public string name;
             /// <summary>Whether the project is on PurrNet Backend: hosting needs it.</summary>
             [JsonProperty("backend")] public bool backend;
+            /// <summary><c>owner</c> or <c>member</c>: only its owner publishes a project's web games.</summary>
+            [JsonProperty("role")] public string role;
         }
 
         public sealed class Versions
