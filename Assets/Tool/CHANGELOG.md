@@ -1,3 +1,10 @@
+# [1.6.0-beta.3](https://github.com/PurrNet/PurrServices/compare/v1.6.0-beta.2...v1.6.0-beta.3) (2026-12-22)
+
+
+### Bug Fixes
+
+* Sync issues ([588a9e7](https://github.com/PurrNet/PurrServices/commit/588a9e76ac251e0505356feb0369b28b90bf9c60))
+
 # [1.6.0-beta.2](https://github.com/PurrNet/PurrServices/compare/v1.6.0-beta.1...v1.6.0-beta.2) (2026-12-21)
 
 
