@@ -67,6 +67,31 @@ namespace PurrNet.Services.Tests
             Directory.Delete(_folder, true);
         }
 
+        [TestCase("DiskSizeLTO", "DiskSize")]
+        [TestCase("RuntimeSpeedLTO", "RuntimeSpeed")]
+        [TestCase("BuildTimes", "BuildTimes")]
+        public void ABuildToShareLeavesOutTheSlowLinkOptimizationAndPutsTheSettingBack(string chosen, string built)
+        {
+            const string platform = "WebGL", name = "CodeOptimization";
+            var before = EditorUserBuildSettings.GetPlatformSettings(platform, name);
+            try
+            {
+                EditorUserBuildSettings.SetPlatformSettings(platform, name, chosen);
+                string during = null;
+                Assert.Throws<InvalidOperationException>(() => WebGamePublisher.WithoutLinkTimeOptimization<string>(() =>
+                {
+                    during = EditorUserBuildSettings.GetPlatformSettings(platform, name);
+                    throw new InvalidOperationException("the build broke");
+                }));
+                Assert.AreEqual(built, during);
+                Assert.AreEqual(chosen, EditorUserBuildSettings.GetPlatformSettings(platform, name));
+            }
+            finally
+            {
+                EditorUserBuildSettings.SetPlatformSettings(platform, name, before);
+            }
+        }
+
         void Write(string path, string text)
         {
             var full = Path.Combine(_folder, path);
