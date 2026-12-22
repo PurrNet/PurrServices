@@ -1,3 +1,10 @@
+# [1.6.0-beta.5](https://github.com/PurrNet/PurrServices/compare/v1.6.0-beta.4...v1.6.0-beta.5) (2026-12-22)
+
+
+### Bug Fixes
+
+* **web-games:** publishing never waits for the slow link-time optimization ([a2494d8](https://github.com/PurrNet/PurrServices/commit/a2494d803424a069cbb7f86653525bf833ad1f28))
+
 # [1.6.0-beta.4](https://github.com/PurrNet/PurrServices/compare/v1.6.0-beta.3...v1.6.0-beta.4) (2026-12-22)
 
 
