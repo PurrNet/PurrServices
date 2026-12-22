@@ -236,7 +236,8 @@ namespace PurrNet.Services.Editor
             // The sign-in goes with the request: only over https, except to this machine.
             if (!ServiceHttp.IsSecureUrl(site)) throw new Refused("not_configured", $"The PurrNet address \"{site}\" is not an https address: set it in Tools > PurrNet > PurrServices.");
             var notes = ReadNotes();
-            var noteKey = site + " " + (projectId ?? "temporary");
+            // The folder too: publishing another build must not replace the game of the first.
+            var noteKey = site + " " + (projectId ?? "temporary") + " " + FolderName(folder);
             var known = newLink || !notes.TryGetValue(noteKey, out var note) ? null : note;
             var files = Files(folder);
             var list = JArray.FromObject(files.Select(f => new { path = f.path, size = f.size }));
@@ -303,6 +304,14 @@ namespace PurrNet.Services.Editor
             };
         }
 
+        // The same for every way to write the folder, and inside the project the same after the project has moved.
+        static string FolderName(string folder)
+        {
+            var full = Path.GetFullPath(folder).Replace('\\', '/').TrimEnd('/');
+            var project = Path.GetDirectoryName(Path.GetFullPath(Application.dataPath)).Replace('\\', '/').TrimEnd('/') + "/";
+            return full.StartsWith(project, StringComparison.OrdinalIgnoreCase) ? full.Substring(project.Length) : full;
+        }
+
         /// <summary>The build's files, with the paths they are served at.</summary>
         internal static List<PlannedFile> Files(string folder)
         {
@@ -365,12 +374,15 @@ namespace PurrNet.Services.Editor
                 catch (JsonException)
                 {
                 }
-                if (response.status >= 200 && response.status < 300 && answer != null) return answer.ToObject<T>(JsonSerializer.Create()); // not the game's own JSON settings
+                var worked = response.status >= 200 && response.status < 300;
+                if (worked && answer != null) return answer.ToObject<T>(JsonSerializer.Create()); // not the game's own JSON settings
+                // Nothing came back, or a good answer was cut off on the way: every call here can be sent again.
+                var lost = response.status == 0 || worked;
                 var seconds = response.retryAfterSeconds > 0 ? response.retryAfterSeconds : 1 << attempt;
-                var again = response.status == 0 || response.status == 429 || response.status >= 500;
+                var again = lost || response.status == 429 || response.status >= 500;
                 if (!again || attempt >= Attempts || seconds > LongestWaitSeconds)
-                    throw new Refused((string)answer?["code"] ?? (response.status == 0 ? "unreachable" : "http_" + response.status), (string)answer?["error"] ??
-                        (response.status == 0
+                    throw new Refused((string)answer?["code"] ?? (lost ? "unreachable" : "http_" + response.status), (string)answer?["error"] ??
+                        (lost
                             ? "PurrNet could not be reached: check the internet connection and publish again."
                             : $"PurrNet answered {response.status} without a reason: try again in a few minutes."));
                 await wait(seconds);

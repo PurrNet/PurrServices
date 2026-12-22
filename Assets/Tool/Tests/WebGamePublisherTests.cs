@@ -151,6 +151,33 @@ namespace PurrNet.Services.Tests
         }
 
         [Test]
+        public async Task EveryBuildFolderKeepsALinkOfItsOwn()
+        {
+            await WebGamePublisher.PublishAsync(_folder, "Game");
+            var other = Path.Combine(_folder, "other");
+            Write("other/index.html", "page");
+            await WebGamePublisher.PublishAsync(other, "Prototype");
+            Assert.AreEqual(JTokenType.Null, Body(Begins.Last())["gameId"].Type, "another build does not replace the first one's game");
+
+            await WebGamePublisher.PublishAsync(_folder + Path.DirectorySeparatorChar, "Game");
+            Assert.AreEqual("game1", (string)Body(Begins.Last())["gameId"]);
+            await WebGamePublisher.PublishAsync(other, "Prototype");
+            Assert.AreEqual("game2", (string)Body(Begins.Last())["gameId"]);
+        }
+
+        [Test]
+        public async Task AnAnswerCutOffHalfWayIsAskedForAgain()
+        {
+            var cut = 0;
+            _before = r => r.url.EndsWith("/api/web-games") && cut++ == 0 ? new WebGamePublisher.Response { status = 200, text = "{\"gameId\":\"ga" } : null;
+            var done = await WebGamePublisher.PublishAsync(_folder, "Game");
+            Assert.IsTrue(done.ok, done.error);
+            var ids = Begins.Select(r => (string)Body(r)["requestId"]).ToArray();
+            Assert.AreEqual(2, ids.Length);
+            Assert.AreEqual(ids[0], ids[1]);
+        }
+
+        [Test]
         public async Task AGameThatIsGoneIsPublishedUnderANewLink()
         {
             await WebGamePublisher.PublishAsync(_folder, "Game");
