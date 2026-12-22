@@ -1,3 +1,15 @@
+# [1.6.0-beta.4](https://github.com/PurrNet/PurrServices/compare/v1.6.0-beta.3...v1.6.0-beta.4) (2026-12-22)
+
+
+### Bug Fixes
+
+* **web-games:** each build folder keeps its own link, and an answer cut off halfway is asked for again ([cdc129b](https://github.com/PurrNet/PurrServices/commit/cdc129b8fc3cd308c09a959d124be8025f2190e1))
+
+
+### Features
+
+* publish a web game from the editor and get a link to share ([b6aefdc](https://github.com/PurrNet/PurrServices/commit/b6aefdc4c1e9dae42c1631ff09f13af1dd065c6e))
+
 # [1.6.0-beta.3](https://github.com/PurrNet/PurrServices/compare/v1.6.0-beta.2...v1.6.0-beta.3) (2026-12-22)
 
 
