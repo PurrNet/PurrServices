@@ -431,6 +431,7 @@ namespace PurrNet.Services.Editor.Capture
             var watch = Stopwatch.StartNew();
             string build = report.summary.guid.ToString().ToLowerInvariant();
             var summary = report.summary;
+            BuildSyncWorker.Restart(build);
             string folder = CreateFolder(Folder, build);
 
             var blobs = new StringBuilder();

@@ -101,6 +101,12 @@ namespace PurrNet.Services.Editor.Capture
         /// <summary>For build machines, run after the build: <c>-executeMethod PurrNet.Services.Editor.Capture.BuildSyncWorker.SyncPending</c>.</summary>
         public static void SyncPending() => Kick(true);
 
+        internal static void Restart(string build)
+        {
+            if (_running != null && _build == build)
+                Stop();
+        }
+
         internal static void Kick(bool wait)
         {
             try
