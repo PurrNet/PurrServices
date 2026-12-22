@@ -143,12 +143,31 @@ namespace PurrNet.Services.Editor
             {
                 return $"The last web build in {folder} could not be deleted: {e.Message} Close what uses it and build again.";
             }
-            var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions { scenes = scenes, locationPathName = folder, target = BuildTarget.WebGL, targetGroup = BuildTargetGroup.WebGL });
+            var report = WithoutLinkTimeOptimization(() => BuildPipeline.BuildPlayer(new BuildPlayerOptions { scenes = scenes, locationPathName = folder, target = BuildTarget.WebGL, targetGroup = BuildTargetGroup.WebGL }));
             // Again: Unity may have cleared the folder itself.
             if (Directory.Exists(folder)) MarkFolder(folder);
             return report.summary.result == BuildResult.Succeeded
                 ? null
                 : $"The web build failed ({report.summary.result}, {report.summary.totalErrors} errors): the Console says why.";
+        }
+
+        // "with LTO" links on one core and takes 20 minutes and more in a real game, for a slightly smaller download. The
+        // setting is the editor's, so it stays on after a release build made with it. Read by name: its class is only
+        // there with Web Build Support installed.
+        internal static T WithoutLinkTimeOptimization<T>(Func<T> build)
+        {
+            const string platform = "WebGL", name = "CodeOptimization", slow = "LTO";
+            var chosen = EditorUserBuildSettings.GetPlatformSettings(platform, name) ?? "";
+            if (!chosen.EndsWith(slow, StringComparison.OrdinalIgnoreCase)) return build();
+            EditorUserBuildSettings.SetPlatformSettings(platform, name, chosen.Substring(0, chosen.Length - slow.Length));
+            try
+            {
+                return build();
+            }
+            finally
+            {
+                EditorUserBuildSettings.SetPlatformSettings(platform, name, chosen);
+            }
         }
 
         // Says that Build made the folder, so its content may go with the next build. Never published: hidden files are left out.
