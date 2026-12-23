@@ -1,3 +1,10 @@
+# [1.6.0-beta.8](https://github.com/PurrNet/PurrServices/compare/v1.6.0-beta.7...v1.6.0-beta.8) (2026-12-23)
+
+
+### Features
+
+* Publish Web Game offers to keep the temporary games made before signing in ([c89032a](https://github.com/PurrNet/PurrServices/commit/c89032a970d01ccb904213d4224a7fcb2b5c0ebc))
+
 # [1.6.0-beta.7](https://github.com/PurrNet/PurrServices/compare/v1.6.0-beta.6...v1.6.0-beta.7) (2026-12-23)
 
 
