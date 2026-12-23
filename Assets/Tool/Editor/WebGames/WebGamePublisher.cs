@@ -56,6 +56,8 @@ namespace PurrNet.Services.Editor
             public int daysWithoutPlay;
             /// <summary>For a temporary game: the page that moves it into a project. Whoever has this link manages the game.</summary>
             public string keepUrl;
+            /// <summary>For a project's game: the page that shows it to everybody on purrnet.dev/games. It is not there by itself.</summary>
+            public string listUrl;
             public string code;
             /// <summary>What went wrong and what to do; null when <see cref="ok"/>.</summary>
             public string error;
@@ -320,6 +322,7 @@ namespace PurrNet.Services.Editor
             {
                 ok = true, url = (string)done["url"], temporary = temporary, daysWithoutPlay = (int?)done["daysWithoutPlay"] ?? 0,
                 keepUrl = temporary && manageToken != null ? $"{site}/keep-game#game={plan.gameId}&token={manageToken}" : null,
+                listUrl = temporary ? null : $"{site}/dashboard/{projectId}/web-games?list={plan.gameId}",
             };
         }
 

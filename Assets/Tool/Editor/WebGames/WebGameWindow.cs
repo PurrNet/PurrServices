@@ -27,6 +27,7 @@ namespace PurrNet.Services.Editor
         [SerializeField] int _project;
         [SerializeField] string _url;
         [SerializeField] string _keepUrl;
+        [SerializeField] string _listUrl;
         [SerializeField] int _days;
         EditorHostingClient.SessionProject[] _projects = Array.Empty<EditorHostingClient.SessionProject>();
         string _userName;
@@ -132,6 +133,8 @@ namespace PurrNet.Services.Editor
                 if (GUILayout.Button("Copy link")) EditorGUIUtility.systemCopyBuffer = _url;
                 if (GUILayout.Button("Play")) Application.OpenURL(_url);
             }
+            // Only opens the page: what everybody reads about the game is written and confirmed there.
+            if (!string.IsNullOrEmpty(_listUrl) && GUILayout.Button("Show it on the games site")) Application.OpenURL(_listUrl);
             if (string.IsNullOrEmpty(_keepUrl)) return;
             EditorGUILayout.HelpBox($"A temporary link for testing, not for a real release: it is deleted after {_days} days without a play.", MessageType.Warning);
             if (GUILayout.Button("Keep it in a PurrNet project")) Application.OpenURL(_keepUrl);
@@ -182,7 +185,7 @@ namespace PurrNet.Services.Editor
         void BuildAndPublish()
         {
             var project = _project > 0 && _project <= _projects.Length ? _projects[_project - 1].id : null;
-            _url = _keepUrl = _error = null;
+            _url = _keepUrl = _listUrl = _error = null;
             _status = "Building for the web. The first build of a project takes a while.";
             Keep(new Pending { title = _title, projectId = project });
             Repaint();
@@ -234,6 +237,7 @@ namespace PurrNet.Services.Editor
                 {
                     _url = done.url;
                     _keepUrl = done.keepUrl;
+                    _listUrl = done.listUrl;
                     _days = done.daysWithoutPlay;
                     _status = "Published. Open it once to check that it starts.";
                 }
