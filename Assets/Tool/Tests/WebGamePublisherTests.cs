@@ -130,6 +130,7 @@ namespace PurrNet.Services.Tests
             Assert.IsTrue(done.temporary);
             Assert.AreEqual(7, done.daysWithoutPlay);
             StringAssert.EndsWith("/keep-game#game=game1&token=wgm_1", done.keepUrl);
+            Assert.IsNull(done.listUrl, "only a project's game can be listed");
             var begin = Begins.Single();
             Assert.AreEqual("My game", (string)Body(begin)["title"]);
             Assert.IsNull(begin.token, "the editor's sign-in is not sent for a game of no project");
@@ -146,6 +147,7 @@ namespace PurrNet.Services.Tests
 
             Assert.IsTrue(done.ok, done.error);
             Assert.IsNull(done.keepUrl);
+            StringAssert.EndsWith("/dashboard/p1/web-games?list=game1", done.listUrl);
             Assert.AreEqual("pes_test", Begins.Single().token);
             Assert.AreEqual("p1", (string)Body(Begins.Single())["projectId"]);
         }
