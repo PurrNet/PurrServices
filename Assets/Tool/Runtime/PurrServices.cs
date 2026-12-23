@@ -121,6 +121,7 @@ namespace PurrNet.Services
         DataSharingService _dataSharing;
 
         readonly List<LobbyConnection> _connections = new();
+        readonly List<MatchmakingTicketWatch> _watches = new();
 
         // Every member below makes the services object first if there is none yet, as PurrServices.instance does, so
         // any of them can be the first call (before the first scene too). PurrServices.instance.x is the same as these.
@@ -399,6 +400,12 @@ namespace PurrNet.Services
             {
                 _connections[i].Tick();
             }
+
+            // From the end, as above: a watch may be disposed by what it wakes.
+            for (int i = _watches.Count - 1; i >= 0; i--)
+            {
+                if (i < _watches.Count) _watches[i].Tick(Time.unscaledDeltaTime);
+            }
         }
 
         void OnDestroy()
@@ -412,6 +419,10 @@ namespace PurrNet.Services
             }
 
             _connections.Clear();
+
+            foreach (var watch in _watches.ToArray())
+                watch.Dispose();
+            _watches.Clear();
 
             if (_instance == this)
                 _instance = null;
@@ -435,5 +446,8 @@ namespace PurrNet.Services
         {
             _connections.Remove(connection);
         }
+
+        internal void RegisterWatch(MatchmakingTicketWatch watch) => _watches.Add(watch);
+        internal void UnregisterWatch(MatchmakingTicketWatch watch) => _watches.Remove(watch);
     }
 }

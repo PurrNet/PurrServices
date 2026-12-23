@@ -98,8 +98,25 @@ HTTP and response errors return `success = false`, `statusCode`, and `error`.
 timeout; a directly constructed `ServiceHttp` can set `timeoutSeconds` (1–300).
 Existing lobby HTTP calls use the same finite timeout.
 
-The SDK does not start hidden polling loops. Your controller should poll every
-3–5 seconds with jitter, honor 429/Retry-After and back off on 503/network errors.
+The SDK does not start hidden polling loops. Let the server say when to read
+the ticket, with one watch per search:
+
+```csharp
+using var watch = client.WatchTicket(ticket.id);
+while (searching)
+{
+    // read the ticket, and its match once it has a matchId
+    await watch.WaitForChangeAsync(TimeSpan.FromSeconds(4), cancellation);
+}
+```
+
+While the watch is connected a wait ends as soon as the ticket or its match
+changed, and the player's place is kept. While it is not, a wait ends after the
+interval, so the same loop polls. `WatchTicket` is null outside Play Mode and
+while the game quits. A casual host still reads its running match every 15
+seconds: that says the game is up.
+
+Without a watch, poll every 3–5 seconds with jitter. Either way, honor 429/Retry-After and back off on 503/network errors.
 Cancel loops on logout, account change, teardown and terminal states. A create
 may have committed even if local waiting is cancelled: retain its request ID,
 resolve its ticket with the original captured client, and best-effort cancel it.
