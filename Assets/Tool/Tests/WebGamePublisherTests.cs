@@ -24,6 +24,8 @@ namespace PurrNet.Services.Tests
         Func<int, Task> _wait;
         string _folder, _notes, _session;
         int _games;
+        // The games the website still has in no project.
+        readonly HashSet<string> _temporary = new HashSet<string>();
 
         static WebGamePublisher.Response Json(int status, object body) =>
             new WebGamePublisher.Response { status = status, text = JToken.FromObject(body).ToString() };
@@ -34,6 +36,7 @@ namespace PurrNet.Services.Tests
             _sent.Clear();
             _waits.Clear();
             _uploaded.Clear();
+            _temporary.Clear();
             _before = null;
             _games = 0;
             _send = WebGamePublisher.send;
@@ -109,7 +112,11 @@ namespace PurrNet.Services.Tests
             if (request.url.EndsWith("/api/web-games"))
             {
                 var body = Body(request);
-                var updating = body["gameId"].Type != JTokenType.Null;
+                if ((string)body["action"] == "show")
+                    return Json(200, new { games = body["games"].Where(g => _temporary.Contains((string)g["gameId"])).Select(g => new { gameId = (string)g["gameId"], title = "Title of " + g["gameId"], url = $"https://{g["gameId"]}.games.test/" }) });
+                if ((string)body["action"] == "claim")
+                    return _temporary.Remove((string)body["gameId"]) ? Json(200, new { url = $"https://{body["gameId"]}.games.test/" }) : Json(404, new { error = "no such game", code = "game_not_found" });
+                var updating =body["gameId"].Type != JTokenType.Null;
                 var temporary = body["projectId"].Type == JTokenType.Null;
                 var files = body["files"].Select((f, i) => new { idx = i, path = (string)f["path"], size = (long)f["size"], chunks = (int)Math.Max(1, ((long)f["size"] + Chunk - 1) / Chunk) });
                 return Json(200, new { gameId = updating ? (string)body["gameId"] : "game" + ++_games, buildId = "b1", uploadToken = "wgu_1", manageToken = temporary && !updating ? "wgm_1" : null, chunkBytes = Chunk, files });
@@ -175,6 +182,68 @@ namespace PurrNet.Services.Tests
 
             await WebGamePublisher.PublishAsync(_folder, "Game", newLink: true);
             Assert.AreEqual(JTokenType.Null, Body(Begins.Last())["gameId"].Type);
+        }
+
+        [Test]
+        public async Task TemporaryGamesPublishedHereAreFoundAndKeptAtTheSameLink()
+        {
+            Assert.IsEmpty(await WebGamePublisher.FindTemporaryAsync());
+            Assert.IsEmpty(_sent, "nothing to ask about");
+            var other = Path.Combine(_folder, "other");
+            Write("other/index.html", "page");
+            await WebGamePublisher.PublishAsync(_folder, "Game");
+            await WebGamePublisher.PublishAsync(other, "Prototype");
+            await WebGamePublisher.PublishAsync(_folder, "Game", "p2");
+            _temporary.Add("game1");
+            _sent.Clear();
+
+            var found = (await WebGamePublisher.FindTemporaryAsync()).Single();
+            Assert.AreEqual(("game1", "Title of game1", "https://game1.games.test/"), (found.gameId, found.title, found.url));
+            var asked = _sent.Single();
+            CollectionAssert.AreEquivalent(new[] { "game1", "game2" }, Body(asked)["games"].Select(g => (string)g["gameId"]), "one question, and none about a project's game");
+            Assert.IsNull(asked.token);
+
+            var kept = await WebGamePublisher.KeepAsync("game1", "p1");
+            Assert.IsTrue(kept.ok, kept.error);
+            Assert.AreEqual("https://game1.games.test/", kept.url);
+            StringAssert.EndsWith("/dashboard/p1/web-games?list=game1", kept.listUrl);
+            Assert.AreEqual("pes_test", _sent.Last().token);
+            Assert.AreEqual(("p1", "wgm_1"), ((string)Body(_sent.Last())["projectId"], (string)Body(_sent.Last())["manageToken"]));
+
+            // It is that project's game now: publishing the same folder there updates it.
+            await WebGamePublisher.PublishAsync(_folder, "Game", "p1");
+            Assert.AreEqual("game1", (string)Body(Begins.Last())["gameId"]);
+            await WebGamePublisher.PublishAsync(_folder, "Game");
+            Assert.AreEqual(JTokenType.Null, Body(Begins.Last())["gameId"].Type, "and no temporary one");
+        }
+
+        [Test]
+        public async Task KeepingAGameLeavesTheLinkTheProjectAlreadyHas()
+        {
+            await WebGamePublisher.PublishAsync(_folder, "Game");
+            await WebGamePublisher.PublishAsync(_folder, "Game", "p1");
+            _temporary.Add("game1");
+            Assert.IsTrue((await WebGamePublisher.KeepAsync("game1", "p1")).ok);
+            await WebGamePublisher.PublishAsync(_folder, "Game", "p1");
+            Assert.AreEqual("game2", (string)Body(Begins.Last())["gameId"]);
+        }
+
+        [Test]
+        public async Task AGameThatCannotBeKeptSaysWhyAndIsNotForgotten()
+        {
+            await WebGamePublisher.PublishAsync(_folder, "Game");
+            Assert.AreEqual("game_not_found", (await WebGamePublisher.KeepAsync("game9", "p1")).code, "not published here");
+            _before = _ => Json(403, new { error = "the project is full", code = "too_many_games" });
+            Assert.IsEmpty(await WebGamePublisher.FindTemporaryAsync(), "a website that cannot say offers nothing");
+            var refused = await WebGamePublisher.KeepAsync("game1", "p1");
+            Assert.AreEqual(("too_many_games", "the project is full"), (refused.code, refused.error));
+            EditorPrefs.DeleteKey(PurrBackendEditor.sessionPref);
+            _sent.Clear();
+            Assert.AreEqual("sign_in_required", (await WebGamePublisher.KeepAsync("game1", "p1")).code);
+            Assert.IsEmpty(_sent);
+            _before = null;
+            _temporary.Add("game1");
+            Assert.AreEqual(1, (await WebGamePublisher.FindTemporaryAsync()).Length);
         }
 
         [Test]

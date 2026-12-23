@@ -29,6 +29,9 @@ namespace PurrNet.Services.Editor
         [SerializeField] string _keepUrl;
         [SerializeField] string _listUrl;
         [SerializeField] int _days;
+        // Kept over a code reload: asking after every one would use up the publishes an hour allows.
+        [SerializeField] WebGamePublisher.TemporaryGame[] _temporary;
+        [SerializeField] bool _askedForTemporary;
         EditorHostingClient.SessionProject[] _projects = Array.Empty<EditorHostingClient.SessionProject>();
         string _userName;
         string _userCode;
@@ -82,6 +85,7 @@ namespace PurrNet.Services.Editor
             using (new EditorGUI.DisabledScope(_busy || SessionState.GetString(PendingKey, "") != ""))
             {
                 DrawAccount();
+                DrawTemporary();
                 _title = EditorGUILayout.TextField("Game name", _title);
                 EditorGUILayout.Space();
                 using (new EditorGUI.DisabledScope(!WebGamePublisher.canBuild || string.IsNullOrWhiteSpace(_title)))
@@ -111,6 +115,47 @@ namespace PurrNet.Services.Editor
             _project = EditorGUILayout.Popup("Project", Mathf.Clamp(_project, 0, names.Length - 1), names);
         }
 
+        bool offersTemporary => _userName != null && _projects.Length > 0 && _temporary != null && _temporary.Length > 0;
+
+        void DrawTemporary()
+        {
+            if (!offersTemporary) return;
+            var project = _project > 0 && _project <= _projects.Length ? _projects[_project - 1] : null;
+            EditorGUILayout.HelpBox("You published these with a temporary link. Move them into a project and they stay up, at the same link."
+                                    + (project == null ? " Pick the project above." : ""), MessageType.Info);
+            foreach (var game in _temporary)
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    EditorGUILayout.LabelField(new GUIContent(game.title, game.url));
+                    if (GUILayout.Button("Play", GUILayout.Width(50))) Application.OpenURL(game.url);
+                    using (new EditorGUI.DisabledScope(project == null))
+                        if (GUILayout.Button(project == null ? "Keep" : $"Keep in {project.name}", GUILayout.MaxWidth(200))) _ = Run(() => KeepTemporary(game, project.id));
+                }
+            EditorGUILayout.Space();
+        }
+
+        async Task FindTemporary()
+        {
+            _askedForTemporary = true;
+            _temporary = await WebGamePublisher.FindTemporaryAsync();
+        }
+
+        async Task KeepTemporary(WebGamePublisher.TemporaryGame game, string projectId)
+        {
+            _status = null;
+            var kept = await WebGamePublisher.KeepAsync(game.gameId, projectId);
+            if (!kept.ok)
+            {
+                _error = $"{kept.error} [{kept.code}]";
+                return;
+            }
+            _temporary = _temporary.Where(g => g.gameId != game.gameId).ToArray();
+            _url = kept.url;
+            _keepUrl = null;
+            _listUrl = kept.listUrl;
+            _status = $"{game.title} is in the project now. If it has online rooms, link the project in Tools > PurrNet > PurrServices, then build and publish again: rooms with no project work in temporary games only.";
+        }
+
         void DrawLink()
         {
             if (_userCode != null)
@@ -137,7 +182,7 @@ namespace PurrNet.Services.Editor
             if (!string.IsNullOrEmpty(_listUrl) && GUILayout.Button("Show it on the games site")) Application.OpenURL(_listUrl);
             if (string.IsNullOrEmpty(_keepUrl)) return;
             EditorGUILayout.HelpBox($"A temporary link for testing, not for a real release: it is deleted after {_days} days without a play.", MessageType.Warning);
-            if (GUILayout.Button("Keep it in a PurrNet project")) Application.OpenURL(_keepUrl);
+            if (!offersTemporary && GUILayout.Button("Keep it in a PurrNet project")) Application.OpenURL(_keepUrl);
         }
 
         async Task LoadProjects()
@@ -152,6 +197,7 @@ namespace PurrNet.Services.Editor
             _projects = (session.data.projects ?? Array.Empty<EditorHostingClient.SessionProject>()).Where(p => p.role == "owner").ToArray();
             var linked = Array.FindIndex(_projects, p => p.id == PurrBackendEditor.linkedProjectId);
             if (_project == 0 && linked >= 0) _project = linked + 1;
+            if (!_askedForTemporary) await FindTemporary();
         }
 
         async Task SignIn()
@@ -240,6 +286,7 @@ namespace PurrNet.Services.Editor
                     _listUrl = done.listUrl;
                     _days = done.daysWithoutPlay;
                     _status = "Published. Open it once to check that it starts.";
+                    if (done.temporary && _userName != null) await FindTemporary();
                 }
             }
             finally
