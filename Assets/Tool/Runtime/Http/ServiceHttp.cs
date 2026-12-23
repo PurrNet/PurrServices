@@ -318,6 +318,22 @@ namespace PurrNet.Services
             };
         }
 
+        /// <summary>A socket's address on the same server, and the first message that signs this player in to it.</summary>
+        internal Uri SocketUri(string path) => new Uri(BuildUrl(path).Replace("https://", "wss://").Replace("http://", "ws://"));
+
+        internal WsAuthMessage SocketSignIn()
+        {
+            var apiKey = _getApiKey();
+            return new WsAuthMessage
+            {
+                type = "auth",
+                apiKey = string.IsNullOrWhiteSpace(apiKey) ? null : apiKey.Trim(),
+                scope = _getEnvironmentScope(),
+                lobbyCompatibility = _getLobbyCompatibility(),
+                sessionToken = _getSessionToken()
+            };
+        }
+
         /// <summary>The player session the next request is sent with.</summary>
         internal string sessionToken => _getSessionToken();
 
