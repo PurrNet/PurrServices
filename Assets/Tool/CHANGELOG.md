@@ -1,3 +1,10 @@
+# [1.6.0-beta.6](https://github.com/PurrNet/PurrServices/compare/v1.6.0-beta.5...v1.6.0-beta.6) (2026-12-23)
+
+
+### Features
+
+* the PurrBackend window marks the live version and explains empty logs ([558929c](https://github.com/PurrNet/PurrServices/commit/558929c0820f210aa244e9fefc7d4ce855d848cf))
+
 # [1.6.0-beta.5](https://github.com/PurrNet/PurrServices/compare/v1.6.0-beta.4...v1.6.0-beta.5) (2026-12-22)
 
 
