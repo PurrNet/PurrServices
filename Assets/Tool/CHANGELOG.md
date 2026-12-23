@@ -1,3 +1,10 @@
+# [1.6.0-beta.9](https://github.com/PurrNet/PurrServices/compare/v1.6.0-beta.8...v1.6.0-beta.9) (2026-12-23)
+
+
+### Features
+
+* a search is told when its matchmaking ticket changed instead of asking every few seconds ([b1569ab](https://github.com/PurrNet/PurrServices/commit/b1569abf6d962b2e8c7d87d2c42033ffc34ea542))
+
 # [1.6.0-beta.8](https://github.com/PurrNet/PurrServices/compare/v1.6.0-beta.7...v1.6.0-beta.8) (2026-12-23)
 
 
