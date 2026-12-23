@@ -51,6 +51,7 @@ namespace PurrNet.Services.Editor
         float _logTextHeight;
         // The versions list and its warning as drawn, made when the versions load (SetVersions), never per draw.
         VersionRow[] _versionRows = Array.Empty<VersionRow>();
+        string _liveSummary;
         string _brokenNotice;
         string _floorNotice;
         // Bumped by every deploy, rollback and change of project or scope: a re-check after a deploy that sees it changed stops.
@@ -319,13 +320,27 @@ namespace PurrNet.Services.Editor
             if (_brokenNotice != null) EditorGUILayout.HelpBox(_brokenNotice, MessageType.Warning);
             if (_floorNotice != null) EditorGUILayout.HelpBox(_floorNotice, MessageType.Info);
             if (placeholder != null) EditorGUILayout.HelpBox(placeholder, MessageType.None);
+            else EditorGUILayout.LabelField(_liveSummary, EditorStyles.wordWrappedLabel);
             foreach (var row in _versionRows)
             {
-                using (new EditorGUILayout.HorizontalScope(EditorStyles.helpBox))
+                using (var box = new EditorGUILayout.HorizontalScope(EditorStyles.helpBox))
                 {
-                    EditorGUILayout.LabelField(row.text, EditorStyles.wordWrappedLabel);
+                    if (row.live)
+                    {
+                        EditorGUI.DrawRect(box.rect, LiveTint);
+                        EditorGUI.DrawRect(new Rect(box.rect.x, box.rect.y, 4, box.rect.height), LiveColor);
+                    }
+                    EditorGUILayout.LabelField(row.text, row.live ? LiveRowStyle : EditorStyles.wordWrappedLabel);
+                    if (row.live)
+                    {
+                        // Where the others have their button: there is nothing to roll back to here.
+                        var badge = GUILayoutUtility.GetRect(80, 20, GUILayout.Width(80), GUILayout.Height(20));
+                        EditorGUI.DrawRect(badge, LiveColor);
+                        GUI.Label(badge, "LIVE", LiveBadgeStyle);
+                        continue;
+                    }
                     // Below the floor the backend refuses it anyway (and says so if this list is out of date).
-                    using (new EditorGUI.DisabledScope(row.live || row.belowFloor))
+                    using (new EditorGUI.DisabledScope(row.belowFloor))
                     {
                         var version = row.version;
                         if (GUILayout.Button("Roll back", GUILayout.Width(80)) &&
@@ -336,12 +351,26 @@ namespace PurrNet.Services.Editor
             }
         }
 
+        // The live version's row: dark enough for white text on both editor skins.
+        static readonly Color LiveColor = new Color(0.13f, 0.5f, 0.27f);
+        static readonly Color LiveTint = new Color(0.2f, 0.7f, 0.4f, 0.18f);
+
+        static GUIStyle _liveRowStyle;
+        static GUIStyle LiveRowStyle => _liveRowStyle ??= new GUIStyle(EditorStyles.wordWrappedLabel) { fontStyle = FontStyle.Bold };
+
+        static GUIStyle _liveBadgeStyle;
+        static GUIStyle LiveBadgeStyle => _liveBadgeStyle ??= new GUIStyle(EditorStyles.boldLabel)
+        {
+            alignment = TextAnchor.MiddleCenter,
+            normal = { textColor = Color.white },
+            hover = { textColor = Color.white },
+        };
+
         void SetVersions(EditorHostingClient.Versions versions)
         {
             _versions = versions;
-            // Drawn in the order the window always drew them (the answer's, reversed).
-            _versionRows = (versions?.versions ?? Array.Empty<EditorHostingClient.HostedVersion>())
-                .Where(v => v != null).Reverse()
+            _liveSummary = versions == null ? null : LiveSummary(versions, _scope);
+            _versionRows = NewestFirst(versions?.versions)
                 .Select(v => new VersionRow
                 {
                     version = v.version,
@@ -386,10 +415,10 @@ namespace PurrNet.Services.Editor
                 EditorGUILayout.LabelField("Logs", EditorStyles.boldLabel);
                 if (GUILayout.Button("Refresh", GUILayout.Width(80))) _ = Run(LoadLogs);
             }
-            if (_logs == null) return;
-            if (_logs.logs.Length == 0)
+            var placeholder = LogsPlaceholder(_logs != null, _logs?.logs.Length ?? 0, _busy, _scope);
+            if (placeholder != null)
             {
-                EditorGUILayout.LabelField("No calls logged in the last 7 days.", EditorStyles.miniLabel);
+                EditorGUILayout.HelpBox(placeholder, MessageType.None);
                 return;
             }
             _logScroll = EditorGUILayout.BeginScrollView(_logScroll, GUILayout.MinHeight(160), GUILayout.MaxHeight(400));
@@ -630,7 +659,32 @@ namespace PurrNet.Services.Editor
         public static bool BelowFloor(string version, string rollbackFloor) =>
             Number(rollbackFloor) is long floor && Number(version) is long number && number < floor;
 
-        /// <summary>The line above the versions when the scope has a rollback floor; null when it has none.</summary>
+        /// <summary>The versions as listed: the newest (highest number) on top, whatever order the answer has.</summary>
+        public static EditorHostingClient.HostedVersion[] NewestFirst(EditorHostingClient.HostedVersion[] versions) =>
+            (versions ?? Array.Empty<EditorHostingClient.HostedVersion>())
+            .Where(v => v != null).OrderByDescending(v => Number(v.version) ?? long.MinValue).ToArray();
+
+        /// <summary>The line above the list: which version players' calls run now.</summary>
+        public static string LiveSummary(EditorHostingClient.Versions versions, string scope)
+        {
+            if (string.IsNullOrEmpty(versions.live)) return $"No version is live in \"{scope}\". Deploy, or roll back to one below.";
+            var live = versions.versions.FirstOrDefault(v => v != null && v.version == versions.live);
+            return $"Version {versions.live} is live in \"{scope}\"" + (live == null ? "." : $", deployed {Short(live.deployedAt)}.");
+        }
+
+        /// <summary>
+        /// What the window shows under "Logs" when there is no call to list (null when there are some): that they are not
+        /// loaded yet, or that nothing called a function and how to get a call.
+        /// </summary>
+        public static string LogsPlaceholder(bool loaded, int count, bool busy, string scope)
+        {
+            if (loaded)
+                return count > 0 ? null
+                    : $"No calls in \"{scope}\" in the last 7 days. Each call to a function, and what it logged, shows here: call one from " +
+                      "your game with PurrServices.functions.CallAsync, then press Refresh.";
+            return busy ? "Loading..." : "Press Refresh to load the calls of the last 7 days.";
+        }
+
         /// <summary>
         /// What the window shows under "Versions" when there is no row to list (null when there are rows): that nothing
         /// is deployed yet, that the versions are loading, or that they could not be read and what to do.
@@ -647,6 +701,7 @@ namespace PurrNet.Services.Editor
                 : "The versions could not be read (the message below says why). Press Refresh to try again.";
         }
 
+        /// <summary>The line above the versions when the scope has a rollback floor; null when it has none.</summary>
         public static string FloorNotice(EditorHostingClient.Versions versions)
         {
             var floor = versions?.rollbackFloor;

@@ -630,5 +630,45 @@ namespace PurrNet.Services.Tests
         {
             Assert.IsNull(Placeholder(true, 2, false, null, false));
         }
+
+        static T Window<T>(string name, params object[] arguments)
+        {
+            var method = typeof(PurrBackendWindow).GetMethod(name);
+            Assert.IsNotNull(method, "PurrBackendWindow." + name);
+            return (T)method.Invoke(null, arguments);
+        }
+
+        [Test]
+        public async Task TheNewestVersionIsListedFirstWhateverOrderTheAnswerHas()
+        {
+            foreach (var order in new[] { new[] { "10", "9", "2" }, new[] { "2", "9", "10" } })
+            {
+                var versions = await ReadVersions("9", order.Select(v => VersionJson(v, null)).ToArray());
+                var listed = Window<EditorHostingClient.HostedVersion[]>("NewestFirst", new object[] { versions.versions });
+                CollectionAssert.AreEqual(new[] { "10", "9", "2" }, listed.Select(v => v.version));
+            }
+        }
+
+        [Test]
+        public async Task TheLineAboveTheVersionsNamesTheLiveOne()
+        {
+            var versions = await ReadVersions("2", VersionJson("3", null), VersionJson("2", null));
+            var line = Window<string>("LiveSummary", versions, "my-game");
+            StringAssert.Contains("Version 2 is live in \"my-game\"", line);
+            StringAssert.DoesNotContain("3 is live", line);
+            versions.live = null;
+            StringAssert.Contains("No version is live in \"my-game\"", Window<string>("LiveSummary", versions, "my-game"));
+        }
+
+        [Test]
+        public void EmptyLogsSayWhyAndHowToGetSome()
+        {
+            StringAssert.Contains("Refresh", Window<string>("LogsPlaceholder", false, 0, false, "my-game"));
+            StringAssert.Contains("Loading", Window<string>("LogsPlaceholder", false, 0, true, "my-game"));
+            var empty = Window<string>("LogsPlaceholder", true, 0, false, "my-game");
+            StringAssert.Contains("No calls in \"my-game\" in the last 7 days", empty);
+            StringAssert.Contains("PurrServices.functions", empty);
+            Assert.IsNull(Window<string>("LogsPlaceholder", true, 1, false, "my-game"));
+        }
     }
 }
