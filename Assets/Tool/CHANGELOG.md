@@ -1,3 +1,10 @@
+# [1.6.0-beta.7](https://github.com/PurrNet/PurrServices/compare/v1.6.0-beta.6...v1.6.0-beta.7) (2026-12-23)
+
+
+### Features
+
+* open the games site listing from the web game window ([00dab7b](https://github.com/PurrNet/PurrServices/commit/00dab7b26783b9f480f20b9f35f0cceacd2c84be))
+
 # [1.6.0-beta.6](https://github.com/PurrNet/PurrServices/compare/v1.6.0-beta.5...v1.6.0-beta.6) (2026-12-23)
 
 
