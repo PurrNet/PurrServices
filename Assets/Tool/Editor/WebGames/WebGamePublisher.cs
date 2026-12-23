@@ -41,6 +41,8 @@ namespace PurrNet.Services.Editor
         const int Attempts = 5;
         const int LongestWaitSeconds = 60;
         const int ParallelUploads = 4;
+        // The most the website answers for in one request.
+        const int GamesPerAsk = 20;
         const int RequestTimeoutSeconds = 300;
 
         // What Unity writes beside a build and names itself, and what systems leave behind.
@@ -61,6 +63,15 @@ namespace PurrNet.Services.Editor
             public string code;
             /// <summary>What went wrong and what to do; null when <see cref="ok"/>.</summary>
             public string error;
+        }
+
+        /// <summary>A game published from this Unity project that is still in no PurrNet project.</summary>
+        [Serializable]
+        public sealed class TemporaryGame
+        {
+            public string gameId;
+            public string title;
+            public string url;
         }
 
         internal sealed class Request
@@ -222,11 +233,80 @@ namespace PurrNet.Services.Editor
         /// <param name="projectId">The PurrNet project that keeps the game, or null for a temporary one.</param>
         /// <param name="newLink">Publishes a new game instead of updating the one published before.</param>
         /// <param name="progress">From 0 to 1, on the main thread.</param>
-        public static async Task<Published> PublishAsync(string folder = DefaultFolder, string title = null, string projectId = null, bool newLink = false, Action<float> progress = null)
+        public static Task<Published> PublishAsync(string folder = DefaultFolder, string title = null, string projectId = null, bool newLink = false, Action<float> progress = null) =>
+            OrProblem(() => Publish(folder, string.IsNullOrWhiteSpace(title) ? Application.productName : title.Trim(), projectId, newLink, progress));
+
+        /// <summary>
+        /// The temporary games published from this Unity project that are still up and in no PurrNet project, to offer
+        /// with <see cref="KeepAsync"/>. Empty as well when PurrNet cannot say now. Needs no sign-in.
+        /// </summary>
+        public static async Task<TemporaryGame[]> FindTemporaryAsync()
+        {
+            var site = (PurrServicesSettings.serverUrl ?? "").TrimEnd('/');
+            var notes = TemporaryNotes(ReadNotes(), site).Select(n => n.Value).Take(GamesPerAsk).ToArray();
+            if (notes.Length == 0 || !ServiceHttp.IsSecureUrl(site)) return Array.Empty<TemporaryGame>();
+            try
+            {
+                var answer = await Call<JObject>(site + "/api/web-games", "POST", null, new JObject { ["action"] = "show", ["games"] = JArray.FromObject(notes) });
+                return answer["games"]?.ToObject<TemporaryGame[]>(JsonSerializer.Create()) ?? Array.Empty<TemporaryGame>();
+            }
+            catch (Refused)
+            {
+                return Array.Empty<TemporaryGame>();
+            }
+        }
+
+        /// <summary>
+        /// Moves a temporary game published from this Unity project into a PurrNet project of the signed-in account: it
+        /// stays up at the same link, and publishing the same folder to that project updates it.
+        /// </summary>
+        public static Task<Published> KeepAsync(string gameId, string projectId) => OrProblem(() => Keep(gameId, projectId));
+
+        static async Task<Published> Keep(string gameId, string projectId)
+        {
+            var session = Session("Sign in to PurrNet first: the game goes into a project of your account.");
+            var site = Site();
+            var note = TemporaryNotes(ReadNotes(), site).FirstOrDefault(n => n.Value.gameId == gameId).Value;
+            if (note == null) throw new Refused("game_not_found", "This Unity project has published no such temporary game: open the link you got when you published it.");
+            var done = await Call<JObject>(site + "/api/web-games", "POST", session, new JObject { ["action"] = "claim", ["projectId"] = projectId, ["gameId"] = gameId, ["manageToken"] = note.manageToken });
+            // Read again: another publish may have written them meanwhile.
+            var notes = ReadNotes();
+            foreach (var old in TemporaryNotes(notes, site).Where(n => n.Value.gameId == gameId).ToArray())
+            {
+                notes.Remove(old.Key);
+                var key = NoteKey(site, projectId, old.Key.Substring(NoteKey(site, null, "").Length));
+                // A game the project already has from this folder keeps its link.
+                if (!notes.ContainsKey(key)) notes[key] = new Note { gameId = gameId };
+            }
+            WriteNotes(notes);
+            return new Published { ok = true, url = (string)done["url"], listUrl = ListUrl(site, projectId, gameId) };
+        }
+
+        static string NoteKey(string site, string projectId, string folderName) => site + " " + (projectId ?? "temporary") + " " + folderName;
+
+        static IEnumerable<KeyValuePair<string, Note>> TemporaryNotes(Dictionary<string, Note> notes, string site) =>
+            notes.Where(n => n.Key.StartsWith(NoteKey(site, null, ""), StringComparison.Ordinal) && n.Value?.gameId != null && n.Value.manageToken != null);
+
+        static string ListUrl(string site, string projectId, string gameId) => $"{site}/dashboard/{projectId}/web-games?list={gameId}";
+
+        static string Session(string problem)
+        {
+            var session = EditorPrefs.GetString(PurrBackendEditor.sessionPref, null);
+            return string.IsNullOrEmpty(session) ? throw new Refused("sign_in_required", problem) : session;
+        }
+
+        // The sign-in goes with the request: only over https, except to this machine.
+        static string Site()
+        {
+            var site = (PurrServicesSettings.serverUrl ?? "").TrimEnd('/');
+            return ServiceHttp.IsSecureUrl(site) ? site : throw new Refused("not_configured", $"The PurrNet address \"{site}\" is not an https address: set it in Tools > PurrNet > PurrServices.");
+        }
+
+        static async Task<Published> OrProblem(Func<Task<Published>> work)
         {
             try
             {
-                return await Publish(folder, string.IsNullOrWhiteSpace(title) ? Application.productName : title.Trim(), projectId, newLink, progress);
+                return await work();
             }
             catch (Refused refused)
             {
@@ -246,19 +326,11 @@ namespace PurrNet.Services.Editor
         {
             if (!File.Exists(Path.Combine(folder, "index.html")))
                 throw new Refused("no_build", $"There is no web build in {folder} (no index.html): build the game for the web first.");
-            string session = null;
-            if (projectId != null)
-            {
-                session = EditorPrefs.GetString(PurrBackendEditor.sessionPref, null);
-                if (string.IsNullOrEmpty(session)) throw new Refused("sign_in_required", "Sign in to PurrNet first, or publish without a project for a temporary link.");
-            }
-
-            var site = (PurrServicesSettings.serverUrl ?? "").TrimEnd('/');
-            // The sign-in goes with the request: only over https, except to this machine.
-            if (!ServiceHttp.IsSecureUrl(site)) throw new Refused("not_configured", $"The PurrNet address \"{site}\" is not an https address: set it in Tools > PurrNet > PurrServices.");
+            var session = projectId == null ? null : Session("Sign in to PurrNet first, or publish without a project for a temporary link.");
+            var site = Site();
             var notes = ReadNotes();
             // The folder too: publishing another build must not replace the game of the first.
-            var noteKey = site + " " + (projectId ?? "temporary") + " " + FolderName(folder);
+            var noteKey = NoteKey(site, projectId, FolderName(folder));
             var known = newLink || !notes.TryGetValue(noteKey, out var note) ? null : note;
             var files = Files(folder);
             var list = JArray.FromObject(files.Select(f => new { path = f.path, size = f.size }));
@@ -322,7 +394,7 @@ namespace PurrNet.Services.Editor
             {
                 ok = true, url = (string)done["url"], temporary = temporary, daysWithoutPlay = (int?)done["daysWithoutPlay"] ?? 0,
                 keepUrl = temporary && manageToken != null ? $"{site}/keep-game#game={plan.gameId}&token={manageToken}" : null,
-                listUrl = temporary ? null : $"{site}/dashboard/{projectId}/web-games?list={plan.gameId}",
+                listUrl = temporary ? null : ListUrl(site, projectId, plan.gameId),
             };
         }
 
