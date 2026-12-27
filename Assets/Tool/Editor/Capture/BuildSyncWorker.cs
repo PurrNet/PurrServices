@@ -350,6 +350,7 @@ namespace PurrNet.Services.Editor.Capture
                 dirty = true;
             }
 
+            int again = 0;
             // Safety cap: a folder that never empties must not loop forever.
             for (int rounds = 0; rounds < 64;)
             {
@@ -366,6 +367,13 @@ namespace PurrNet.Services.Editor.Capture
                     }
                     if (_outcome == Outcome.Again)
                         continue;
+                    if (_outcome == Outcome.Retry && _why != null && !_halted && Application.isBatchMode && again++ < CompleteAsks)
+                    {
+                        var pause = Stopwatch.StartNew();
+                        while (pause.ElapsedMilliseconds < CompletePauseMs)
+                            yield return null;
+                        continue;
+                    }
                     if (_outcome != Outcome.Ok)
                     {
                         if (_outcome == Outcome.Retry && _why != null)
