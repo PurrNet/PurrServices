@@ -1,3 +1,11 @@
+# [1.6.0-beta.12](https://github.com/PurrNet/PurrServices/compare/v1.6.0-beta.11...v1.6.0-beta.12) (2026-12-27)
+
+
+### Bug Fixes
+
+* builds made on a newer macOS editor can be read again ([fe9a4d2](https://github.com/PurrNet/PurrServices/commit/fe9a4d23c0f7f5fac4002f569ffa07c174b59f2a))
+* scenes in asset bundles and prefabs hidden during a build are described ([0ebde5e](https://github.com/PurrNet/PurrServices/commit/0ebde5e6d816d951947a3d0dcf7ef53164a1b636))
+
 # [1.6.0-beta.11](https://github.com/PurrNet/PurrServices/compare/v1.6.0-beta.10...v1.6.0-beta.11) (2026-12-27)
 
 
