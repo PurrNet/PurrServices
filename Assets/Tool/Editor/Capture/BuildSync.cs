@@ -493,6 +493,7 @@ namespace PurrNet.Services.Editor.Capture
                 .Prop("netcode", netcode)
                 .Prop("purrservices", package != null ? package.version : "")
                 .Prop("platform", summary.platform.ToString())
+                .Prop("namesBuild", true)
                 .Prop("backend", PlayerSettings.GetScriptingBackend(named).ToString())
                 .Prop("defines", PlayerSettings.GetScriptingDefineSymbols(named))
                 .Prop("createdUtc", DateTime.UtcNow.ToString("o"))
