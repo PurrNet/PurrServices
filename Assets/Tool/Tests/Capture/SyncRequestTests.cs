@@ -195,6 +195,32 @@ public class SyncRequestTests
     }
 
     [Test]
+    public void PutSendsAFileWithALongPath()
+    {
+        string top = Path.Combine(Path.GetTempPath(), "purr-sync-request-" + Guid.NewGuid().ToString("N"));
+        string folder = LongPath.Of(Path.Combine(top, new string('a', 100), new string('b', 100)));
+        try
+        {
+            Directory.CreateDirectory(folder);
+            string file = Path.Combine(folder, new string('c', 64));
+            File.WriteAllText(file, "content");
+            var request = SyncRequest.Put(_url + "blob", file, "application/gzip", 5000, 5000);
+            Finish(request);
+
+            Assert.That(request.code, Is.EqualTo(200));
+            Assert.That(Only().body, Is.EqualTo("content"));
+        }
+        finally
+        {
+            string parent = Path.GetDirectoryName(folder);
+            if (Directory.Exists(parent))
+                Directory.Delete(parent, true);
+            if (Directory.Exists(top))
+                Directory.Delete(top, true);
+        }
+    }
+
+    [Test]
     public void ARefusalKeepsItsCodeAndText()
     {
         _answerCode = 403;

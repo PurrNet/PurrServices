@@ -48,6 +48,23 @@ namespace PurrNet.Services
         public Task<HttpResult<MatchmakingTicketData>> GetTicketAsync(string ticketId, CancellationToken cancellationToken = default) =>
             _http.GetAsync<MatchmakingTicketData>(TicketPath(ticketId), cancellationToken);
 
+#if UNITY_5_3_OR_NEWER
+        /// <summary>
+        /// Watches this player's ticket, so a search is told when to read it instead of asking every few seconds. Dispose
+        /// it when the search ends. Null while the game quits and outside Play Mode: poll then.
+        /// </summary>
+        public MatchmakingTicketWatch WatchTicket(string ticketId)
+        {
+            var path = "/ws/matchmaking/tickets/" + Segment(ticketId);
+            var services = PurrServices.component;
+            if (!services) return null;
+            var watch = new MatchmakingTicketWatch(_http.SocketUri(path), _http.SocketSignIn());
+            services.RegisterWatch(watch);
+            watch.Connect();
+            return watch;
+        }
+#endif
+
         public Task<HttpResult<MatchmakingTicketData>> CancelTicketAsync(string ticketId, CancellationToken cancellationToken = default) =>
             _http.DeleteAsync<MatchmakingTicketData>(TicketPath(ticketId), cancellationToken: cancellationToken);
 

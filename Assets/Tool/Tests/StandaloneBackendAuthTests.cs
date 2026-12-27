@@ -70,6 +70,59 @@ namespace PurrNet.Services.Tests
             }
         }
 
+        sealed class RenameHttp : ServiceHttp
+        {
+            /// <summary>The session requests go with: [0], changed by the test.</summary>
+            public readonly string[] session;
+            public string answer = "{\"playerId\":\"device:abc\",\"displayName\":\"Ash #1f3a\",\"provider\":\"system-uuid\"}";
+            public bool succeed = true;
+
+            RenameHttp(string[] session) : base(() => "http://localhost", () => "pk_pub_backend", () => "test", () => "build", () => session[0], () => null) =>
+                this.session = session;
+
+            public RenameHttp() : this(new[] { "standalone-session" }) { }
+
+            public override Task<HttpResult<T>> SendAsync<T>(string requestMethod, string requestPath, object requestBody, CancellationToken cancellationToken = default) =>
+                Task.FromResult(succeed
+                    ? new HttpResult<T> { success = true, statusCode = 200, data = JsonConvert.DeserializeObject<T>(answer) }
+                    : new HttpResult<T> { success = false, statusCode = 409, errorCode = PlayerDataErrors.NameTaken });
+        }
+
+        [Test]
+        public async Task Setting_the_display_name_updates_the_signed_in_name_to_what_the_service_kept()
+        {
+            var auth = Create(new SignInHttp(), "RenameTest");
+            try
+            {
+                Assert.IsTrue((await auth.LoginAsync("device-abc")).success);
+                Assert.AreEqual("Guest", auth.displayName);
+
+                var http = new RenameHttp();
+                // Wired as PurrServices wires its own account client to its standalone sign-in.
+                var account = new PlayerAccountService(http);
+                var renamedIf = typeof(AuthService).GetMethod("RenamedIf", BindingFlags.Instance | BindingFlags.NonPublic);
+                typeof(PlayerAccountService).GetField("nameChanged", BindingFlags.Instance | BindingFlags.NonPublic)
+                    .SetValue(account, System.Delegate.CreateDelegate(typeof(System.Action<string, string>), auth, renamedIf));
+                Assert.IsTrue((await account.SetDisplayNameAsync("Ash")).success);
+                Assert.AreEqual("Ash #1f3a", auth.displayName, "the name the service answered, not the one asked for");
+
+                http.succeed = false;
+                Assert.AreEqual(PlayerDataErrors.NameTaken, (await account.SetDisplayNameAsync("Bea")).errorCode);
+                Assert.AreEqual("Ash #1f3a", auth.displayName, "a refused rename changes nothing");
+
+                // A rename sent with a session that is no longer the current one never renames the account signed in since.
+                http.succeed = true;
+                http.session[0] = "an-older-session";
+                await account.SetDisplayNameAsync("Cy");
+                Assert.AreEqual("Ash #1f3a", auth.displayName);
+            }
+            finally
+            {
+                PlayerPrefs.DeleteKey(PrefsKeyOf(auth));
+                PlayerPrefs.Save();
+            }
+        }
+
         // Only these tests use this sign-in and these names, so no saved session of the project is touched.
         const string TestSuffix = "NamedCopyTest";
         const string CopyA = "NamedCopyTest A";

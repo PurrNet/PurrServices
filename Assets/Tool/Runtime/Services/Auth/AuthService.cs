@@ -299,6 +299,17 @@ namespace PurrNet.Services
                 Logout();
         }
 
+        /// <summary>
+        /// Takes the name a rename sent with <paramref name="sessionToken"/> left the account with, only if that is still
+        /// the current session: a rename that finishes after another sign-in never renames the account signed in since.
+        /// </summary>
+        internal void RenamedIf(string sessionToken, string displayName)
+        {
+            if (string.IsNullOrEmpty(sessionToken) || sessionToken != _sessionToken || string.IsNullOrEmpty(displayName))
+                return;
+            _displayName = displayName;
+        }
+
         /// <summary>The one place a new session is taken: every sign-in path ends here.</summary>
         void ApplySession(string sessionToken, string playerId, string displayName, string expiresAt)
         {

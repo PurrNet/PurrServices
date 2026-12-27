@@ -20,15 +20,15 @@ namespace PurrNet.Services.Editor.Capture
     public static class BuildSyncWorker
     {
         const string Route = "/api/services/capture/builds";
-        const string CacheFile = "Library/PurrServices/prefab-cache.tsv";
+        static string CacheFile => LongPath.Of("Library/PurrServices/prefab-cache.tsv");
         const string DoneFile = "done.tsv";
         const string SyncedFile = "synced";
-        const string PackedFolder = "blobs";
+        internal const string PackedFolder = "blobs";
         const string ManifestFile = "manifest.json.gz";
         const string ScenesDoneFile = "scenes-done.tsv";
         const string ManagerPrefabsFile = "manager-prefabs.json";
         const string SceneManagersFile = "scene-managers.txt";
-        const string ReportFile = "report.json";
+        internal const string ReportFile = "report.json";
         const int MaxAgeDays = 14;
         const int QuietMs = 60000;
         const int AnswerMs = 5 * QuietMs;
@@ -100,6 +100,12 @@ namespace PurrNet.Services.Editor.Capture
 
         /// <summary>For build machines, run after the build: <c>-executeMethod PurrNet.Services.Editor.Capture.BuildSyncWorker.SyncPending</c>.</summary>
         public static void SyncPending() => Kick(true);
+
+        internal static void Restart(string build)
+        {
+            if (_running != null && _build == build)
+                Stop();
+        }
 
         internal static void Kick(bool wait)
         {
@@ -250,14 +256,17 @@ namespace PurrNet.Services.Editor.Capture
             }
         }
 
-        static List<string> Pending()
+        static List<string> Pending() => Pending(BuildSync.Folder);
+
+        internal static List<string> Pending(string root)
         {
             var pending = new List<string>();
             try
             {
-                if (!Directory.Exists(BuildSync.Folder))
+                root = LongPath.Of(root);
+                if (!Directory.Exists(root))
                     return pending;
-                foreach (var folder in Directory.GetDirectories(BuildSync.Folder))
+                foreach (var folder in Directory.GetDirectories(root))
                 {
                     string noted = Path.Combine(folder, BuildSync.BaseFile);
                     if (!File.Exists(noted) || File.GetLastWriteTimeUtc(noted) < DateTime.UtcNow.AddDays(-MaxAgeDays))
@@ -333,6 +342,7 @@ namespace PurrNet.Services.Editor.Capture
             bool dirty = false;
             // Scenes cannot be opened while a build runs (command-line builds sync inside it).
             bool scenesWait = false;
+            bool prefabsWait = false;
             _memoryAfterUnload = Memory();
 
             if (newest && !File.Exists(Path.Combine(folder, ManagerPrefabsFile)) && (dry || Application.isBatchMode || MayWork(false)))
@@ -341,6 +351,7 @@ namespace PurrNet.Services.Editor.Capture
                 dirty = true;
             }
 
+            int again = 0;
             // Safety cap: a folder that never empties must not loop forever.
             for (int rounds = 0; rounds < 64;)
             {
@@ -357,6 +368,13 @@ namespace PurrNet.Services.Editor.Capture
                     }
                     if (_outcome == Outcome.Again)
                         continue;
+                    if (_outcome == Outcome.Retry && _why != null && !_halted && Application.isBatchMode && again++ < CompleteAsks)
+                    {
+                        var pause = Stopwatch.StartNew();
+                        while (pause.ElapsedMilliseconds < CompletePauseMs)
+                            yield return null;
+                        continue;
+                    }
                     if (_outcome != Outcome.Ok)
                     {
                         if (_outcome == Outcome.Retry && _why != null)
@@ -383,7 +401,7 @@ namespace PurrNet.Services.Editor.Capture
                     ScanManagers(folder, stats);
                     dirty = true;
                 }
-                var scenes = new List<(int index, string path)>();
+                var scenes = new List<(int index, string path, string key)>();
                 foreach (var scene in scenesLater)
                 {
                     if (!scenesDone.ContainsKey(scene.path))
@@ -391,10 +409,12 @@ namespace PurrNet.Services.Editor.Capture
                 }
                 if (scenes.Count > 0 && BuildPipeline.isBuildingPlayer)
                 {
-                    scenesWait = true;
-                    scenes.Clear();
+                    int before = scenes.Count;
+                    scenes.RemoveAll(scene => !Loaded(scene.path) && !Described(scene));
+                    scenesWait = scenes.Count < before;
                 }
                 var remaining = Remaining(queue, done, build);
+                prefabsWait = BuildPipeline.isBuildingPlayer && remaining.RemoveAll(Missing) > 0;
                 if (remaining.Count == 0 && scenes.Count == 0)
                 {
                     if (dirty && !dry)
@@ -406,7 +426,8 @@ namespace PurrNet.Services.Editor.Capture
                 while (described < total && described < DescribeChunk)
                 {
                     bool isScene = described >= remaining.Count;
-                    bool opens = isScene && !Loaded(scenes[described - remaining.Count].path);
+                    bool opens = isScene && !Loaded(scenes[described - remaining.Count].path) &&
+                                 !Described(scenes[described - remaining.Count]);
                     while (!dry && !Application.isBatchMode && !MayWork(opens))
                     {
                         Report(described, total, Waiting);
@@ -449,7 +470,7 @@ namespace PurrNet.Services.Editor.Capture
                     break;
             }
 
-            if (scenesWait)
+            if (scenesWait || prefabsWait)
                 yield break;
             if (dry)
             {
@@ -468,6 +489,9 @@ namespace PurrNet.Services.Editor.Capture
 
         static bool MayWork(bool opensScene) =>
             !Busy() && (!Focused() || (!opensScene && _foreground.Elapsed.TotalSeconds < ForegroundSeconds));
+
+        static bool Described((int index, string path, string key) scene) =>
+            BuildSceneCache.HasFullKey(scene.key) || BuildSceneCache.HasFull(scene.path);
 
         static bool Loaded(string path)
         {
@@ -548,7 +572,8 @@ namespace PurrNet.Services.Editor.Capture
             {
                 if (string.IsNullOrEmpty(pair.Value.blob) || !_held.Contains(pair.Value.blob))
                     continue;
-                if (_cache.TryGetValue(pair.Key, out var known) && known.fingerprint == pair.Value.fingerprint)
+                if (_cache.TryGetValue(pair.Key, out var known) &&
+                    (known.fingerprint == pair.Value.fingerprint || known.blob == pair.Value.blob && Hidden(pair.Value.fingerprint)))
                     continue;
                 _cache[pair.Key] = pair.Value;
                 lines.Append(pair.Key).Append('\t').Append(pair.Value.fingerprint).Append('\t').Append(pair.Value.blob).Append('\n');
@@ -651,17 +676,32 @@ namespace PurrNet.Services.Editor.Capture
             return list;
         }
 
+        static bool Hidden(string fingerprint) => fingerprint.IndexOf(BuildSync.Hidden, StringComparison.Ordinal) >= 0;
+
+        static bool Missing(Prefab prefab) =>
+            Hidden(prefab.fingerprint) && !_cache.ContainsKey(prefab.guid) && !Load(prefab.guid, prefab.path, out _);
+
+        internal static GameObject Load(string guid, string builtPath, out string path)
+        {
+            path = builtPath;
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            if (prefab)
+                return prefab;
+            path = AssetDatabase.GUIDToAssetPath(guid);
+            return string.IsNullOrEmpty(path) ? null : AssetDatabase.LoadAssetAtPath<GameObject>(path);
+        }
+
         static void Describe(string folder, Prefab entry, Dictionary<string, (string fingerprint, string blob)> done)
         {
             string blob = "";
             try
             {
-                var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(entry.path);
+                var prefab = Load(entry.guid, entry.path, out string path);
                 if (prefab)
                 {
                     _describer.ResetCount();
                     var json = new PartJson().BeginObject()
-                        .Prop("guid", entry.guid).Prop("path", entry.path).Prop("name", prefab.name)
+                        .Prop("guid", entry.guid).Prop("path", path).Prop("name", prefab.name)
                         .Prop("fingerprint", entry.fingerprint).Key("root");
                     _describer.Describe(json, prefab, _describer.OrderOf(prefab), true);
                     if (_describer.truncated)
@@ -671,6 +711,8 @@ namespace PurrNet.Services.Editor.Capture
                     blob = _describer.Keep("prefab", Encoding.UTF8.GetBytes(json.ToString())) ?? "";
                     KeepDescribed(folder);
                 }
+                else if (Hidden(entry.fingerprint) && _cache.TryGetValue(entry.guid, out var before))
+                    blob = before.blob;
             }
             catch (Exception e)
             {
@@ -692,9 +734,9 @@ namespace PurrNet.Services.Editor.Capture
             }
         }
 
-        static List<(int index, string path)> ReadScenesLater(string folder)
+        static List<(int index, string path, string key)> ReadScenesLater(string folder)
         {
-            var list = new List<(int, string)>();
+            var list = new List<(int, string, string)>();
             string path = Path.Combine(folder, BuildSync.ScenesLaterFile);
             if (!File.Exists(path))
                 return list;
@@ -702,7 +744,7 @@ namespace PurrNet.Services.Editor.Capture
             {
                 var parts = line.Split('\t');
                 if (parts.Length >= 2 && int.TryParse(parts[0], out int index))
-                    list.Add((index, parts[1]));
+                    list.Add((index, parts[1], parts.Length >= 3 ? parts[2] : null));
             }
             return list;
         }
@@ -723,7 +765,7 @@ namespace PurrNet.Services.Editor.Capture
         }
 
         /// <summary>False when play mode kept the scene from opening: it stays pending.</summary>
-        static bool DescribeScene(string folder, (int index, string path) entry, Dictionary<string, (int index, string blob)> done)
+        static bool DescribeScene(string folder, (int index, string path, string key) entry, Dictionary<string, (int index, string blob)> done)
         {
             string blob = "";
             var scene = default(Scene);
@@ -731,18 +773,31 @@ namespace PurrNet.Services.Editor.Capture
             try
             {
                 scene = SceneManager.GetSceneByPath(entry.path);
-                if (!scene.IsValid() || !scene.isLoaded)
-                {
-                    opening = true;
-                    scene = EditorSceneManager.OpenScene(entry.path, OpenSceneMode.Additive);
-                    opening = false;
-                    opened = true;
-                }
+                bool loaded = scene.IsValid() && scene.isLoaded;
                 var managers = new List<string>();
-                string unplaced = BuildSync.DescribeScene(_describer, scene, -1, false, managers);
-                string json = BuildSceneCache.WithIndex(unplaced, entry.index) ?? unplaced;
-                if (entry.index >= 0 && !BuildSceneCache.Has(entry.path))
-                    BuildSceneCache.Keep(entry.path, unplaced, managers, _describer.blobs, false);
+                string json;
+                if (BuildSceneCache.TryReadKey(entry.key, entry.index, out var cached) && !cached.partial ||
+                    !loaded && BuildSceneCache.TryRead(entry.path, entry.index, out cached) && !cached.partial)
+                {
+                    json = cached.scene;
+                    managers.AddRange(cached.managers);
+                    foreach (var kept in cached.blobs)
+                        _describer.blobs[kept.hash] = (kept.kind, kept.data);
+                }
+                else
+                {
+                    if (!loaded)
+                    {
+                        opening = true;
+                        scene = EditorSceneManager.OpenScene(entry.path, OpenSceneMode.Additive);
+                        opening = false;
+                        opened = true;
+                    }
+                    string unplaced = BuildSync.DescribeScene(_describer, scene, -1, false, managers);
+                    json = BuildSceneCache.WithIndex(unplaced, entry.index) ?? unplaced;
+                    if (!BuildSceneCache.HasFull(entry.path))
+                        BuildSceneCache.Keep(entry.path, unplaced, managers, _describer.blobs, false);
+                }
                 blob = _describer.Keep("scene", Encoding.UTF8.GetBytes(json)) ?? "";
                 KeepDescribed(folder);
                 if (blob.Length > 0 && managers.Count > 0)
@@ -807,7 +862,7 @@ namespace PurrNet.Services.Editor.Capture
                     string path = AssetDatabase.GUIDToAssetPath(guid);
                     try
                     {
-                        if (!File.ReadAllText(path).Contains(needle))
+                        if (!File.ReadAllText(LongPath.Of(path)).Contains(needle))
                             continue;
                         var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
                         if (!prefab)
@@ -960,18 +1015,25 @@ namespace PurrNet.Services.Editor.Capture
                     .EndObject();
                 File.WriteAllText(Path.Combine(folder, ReportFile), report.ToString());
 
-                string target = Path.Combine(BuildSync.DryRunFolder, Path.GetFileName(folder));
-                Directory.CreateDirectory(BuildSync.DryRunFolder);
-                if (Directory.Exists(target))
-                    Directory.Delete(target, true);
-                Directory.Move(folder, target);
-                UnityEngine.Debug.Log("[PurrServices] Build sync dry run: " + Path.GetFullPath(Path.Combine(target, ReportFile)));
+                string target = KeepDryRun(folder, BuildSync.DryRunFolder);
+                UnityEngine.Debug.Log("[PurrServices] Build sync dry run: " + LongPath.Plain(Path.GetFullPath(Path.Combine(target, ReportFile))));
             }
             catch (Exception e)
             {
                 UnityEngine.Debug.LogWarning("[PurrServices] Build sync dry run could not finish: " + e.Message);
                 Discard(folder);
             }
+        }
+
+        internal static string KeepDryRun(string folder, string root)
+        {
+            root = LongPath.Of(root);
+            string target = Path.Combine(root, Path.GetFileName(folder));
+            Directory.CreateDirectory(root);
+            if (Directory.Exists(target))
+                Directory.Delete(target, true);
+            LongPath.Move(folder, target);
+            return target;
         }
 
         [Serializable]
@@ -1330,7 +1392,7 @@ namespace PurrNet.Services.Editor.Capture
             return text.Length > 300 ? text.Substring(0, 300) : text;
         }
 
-        static void Discard(string folder)
+        internal static void Discard(string folder)
         {
             try
             {
@@ -1341,7 +1403,7 @@ namespace PurrNet.Services.Editor.Capture
             }
         }
 
-        static long Gzip(string path, byte[] data)
+        internal static long Gzip(string path, byte[] data)
         {
             using (var file = File.Create(path))
             using (var gzip = new GZipStream(file, System.IO.Compression.CompressionLevel.Optimal))

@@ -289,6 +289,38 @@ namespace PurrNet.Services
         public Task<HttpResult<PlayerBanLifted>> LiftBanAsync(string playerId, CancellationToken cancellationToken = default) =>
             _http.DeleteAsync<PlayerBanLifted>(PlayerPath(playerId) + "/ban", cancellationToken: cancellationToken);
 
+        /// <summary>
+        /// Renames a player (a standalone backend's own sign-in only; with PurrNet sign-in the website owns names): the way
+        /// a game whose access policy says <c>players.rename: "server"</c> renames anyone, after its own checks or a payment.
+        /// Unique names hold as for the player (<see cref="PlayerDataErrors.NameTaken"/>). Free of the rename cooldown
+        /// unless <paramref name="charge"/>, which counts it as the player's own rename (and can be
+        /// <see cref="PlayerDataErrors.RenameCooldown"/>). A hosted function may rename the player who called it.
+        /// </summary>
+        public Task<HttpResult<NamedPlayer>> RenamePlayerAsync(string playerId, string displayName, bool charge = false, CancellationToken cancellationToken = default)
+        {
+            var path = PlayerPath(playerId);
+            var body = new Dictionary<string, object> { ["displayName"] = NameQuery.Require(displayName, nameof(displayName)) };
+            if (charge) body["charge"] = true;
+            return _http.PatchAsync<NamedPlayer>(path, body, cancellationToken);
+        }
+
+        /// <summary>
+        /// Who holds a name, for moderation: a display name, or with <paramref name="entityType"/> a name of that entity
+        /// type. <see cref="NameHolding.holder"/> is null when nobody does (or names there may repeat).
+        /// </summary>
+        public Task<HttpResult<NameHolding>> GetNameHolderAsync(string name, string entityType = null, CancellationToken cancellationToken = default) =>
+            _http.GetAsync<NameHolding>(NamesPath + NameQuery.Of(name, entityType, nameof(name)), cancellationToken);
+
+        /// <summary>
+        /// Frees a name kept for a player after a rename (<see cref="NameHolder.reservedUntil"/> set), so another may take
+        /// it at once. A name someone goes by now is <see cref="PlayerDataErrors.NameInUse"/>: rename them instead; nobody
+        /// holding it is <see cref="PlayerDataErrors.NotFound"/>.
+        /// </summary>
+        public Task<HttpResult<NameRelease>> ReleaseNameAsync(string name, string entityType = null, CancellationToken cancellationToken = default) =>
+            _http.DeleteAsync<NameRelease>(NamesPath + NameQuery.Of(name, entityType, nameof(name)), cancellationToken: cancellationToken);
+
+        const string NamesPath = "/api/server/names";
+
         static string PlayerPath(string playerId)
         {
             if (!PlayerDataName.IsValidPlayerId(playerId))
