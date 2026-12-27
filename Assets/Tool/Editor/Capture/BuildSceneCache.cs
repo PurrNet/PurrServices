@@ -30,6 +30,7 @@ namespace PurrNet.Services.Editor.Capture
         const string PartialFile = "partial";
         const string IndexPrefix = "{\"index\":-1,";
         const int KeepEntries = 512;
+        static string ContentFile => Path.Combine(Folder, "content.tsv");
 
         internal sealed class Entry
         {
@@ -119,7 +120,7 @@ namespace PurrNet.Services.Editor.Capture
                 return;
             if (_listening)
             {
-                Describe(scene, _full);
+                NoteContent(scene.path, Describe(scene, _full));
                 return;
             }
             try
@@ -133,21 +134,59 @@ namespace PurrNet.Services.Editor.Capture
             {
                 return;
             }
-            Describe(scene, true);
+            NoteContent(scene.path, Describe(scene, true));
         }
 
-        static void Describe(Scene scene, bool full)
+        /// <summary>
+        /// The project's scenes that were put in asset bundles, with the entry each was last described under.
+        /// </summary>
+        internal static List<(string path, string key)> ContentScenes()
+        {
+            var scenes = new List<(string, string)>();
+            foreach (var line in ReadLines(ContentFile))
+            {
+                var parts = line.Split('\t');
+                if (parts.Length == 2 && File.Exists(parts[0]))
+                    scenes.Add((parts[0], parts[1]));
+            }
+            return scenes;
+        }
+
+        internal static void NoteContent(string scenePath, string key)
+        {
+            if (string.IsNullOrEmpty(scenePath))
+                return;
+            try
+            {
+                var lines = new StringBuilder();
+                foreach (var scene in ContentScenes())
+                {
+                    if (scene.path != scenePath)
+                        lines.Append(scene.path).Append('\t').Append(scene.key).Append('\n');
+                }
+                lines.Append(scenePath).Append('\t').Append(key).Append('\n');
+                Directory.CreateDirectory(Folder);
+                File.WriteAllText(ContentFile, lines.ToString());
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        static string Describe(Scene scene, bool full)
         {
             if (string.IsNullOrEmpty(scene.path))
-                return;
+                return null;
+            string key = null;
             _time.Start();
             try
             {
-                string folder = EntryFolder(Key(scene.path));
+                key = Key(scene.path);
+                string folder = EntryFolder(key);
                 bool known = Directory.Exists(folder);
                 bool fully = full && (Application.isBatchMode || _time.Elapsed.TotalSeconds < BuildSync.SceneBudgetSeconds);
                 if (known && (!fully || !File.Exists(Path.Combine(folder, PartialFile))))
-                    return;
+                    return key;
 
                 var describer = new SceneDescriber();
                 var managers = new List<string>();
@@ -161,6 +200,7 @@ namespace PurrNet.Services.Editor.Capture
             {
                 _time.Stop();
             }
+            return key;
         }
 
         internal static void Keep(string scenePath, string json, List<string> managers,
@@ -194,9 +234,15 @@ namespace PurrNet.Services.Editor.Capture
         internal static bool TryRead(string scenePath, int index, out Entry entry)
         {
             entry = null;
-            if (string.IsNullOrEmpty(scenePath))
+            return !string.IsNullOrEmpty(scenePath) && TryReadKey(Key(scenePath), index, out entry);
+        }
+
+        internal static bool TryReadKey(string key, int index, out Entry entry)
+        {
+            entry = null;
+            if (string.IsNullOrEmpty(key))
                 return false;
-            string folder = EntryFolder(Key(scenePath));
+            string folder = EntryFolder(key);
             string sceneFile = Path.Combine(folder, SceneFile);
             if (!File.Exists(sceneFile))
                 return false;
@@ -269,9 +315,21 @@ namespace PurrNet.Services.Editor.Capture
         {
             try
             {
-                if (string.IsNullOrEmpty(scenePath))
+                return !string.IsNullOrEmpty(scenePath) && HasFullKey(Key(scenePath));
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        internal static bool HasFullKey(string key)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(key))
                     return false;
-                string folder = EntryFolder(Key(scenePath));
+                string folder = EntryFolder(key);
                 if (!File.Exists(Path.Combine(folder, SceneFile)) || File.Exists(Path.Combine(folder, PartialFile)))
                     return false;
                 foreach (var line in ReadLines(Path.Combine(folder, BlobsFile)))

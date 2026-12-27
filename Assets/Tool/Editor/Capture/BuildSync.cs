@@ -32,6 +32,7 @@ namespace PurrNet.Services.Editor.Capture
         public const string RawFolder = "blobs-raw";
         public const string ScenesLaterFile = "scenes-later.tsv";
         public const string DryRunFolder = "Library/PurrServices/SyncDryRun";
+        internal const string Hidden = "hidden-";
 
         internal const double SceneBudgetSeconds = 2;
 
@@ -50,6 +51,7 @@ namespace PurrNet.Services.Editor.Capture
         static readonly List<string> _processedOrder = new List<string>();
         static readonly HashSet<string> _failed = new HashSet<string>(StringComparer.Ordinal);
         static readonly List<string> _waiting = new List<string>();
+        static readonly HashSet<string> _content = new HashSet<string>(StringComparer.Ordinal);
         static string[] _buildScenes;
 
         sealed class ProcessedScene
@@ -75,6 +77,7 @@ namespace PurrNet.Services.Editor.Capture
             _processedOrder.Clear();
             _failed.Clear();
             _waiting.Clear();
+            _content.Clear();
         }
 
         /// <summary>The scenes of the build about to start, in build order (see BuildSceneList).</summary>
@@ -149,6 +152,19 @@ namespace PurrNet.Services.Editor.Capture
             }
         }
 
+        static bool IsBundle(BuildReport report)
+        {
+            try
+            {
+                var type = typeof(BuildSummary).GetProperty("buildType", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                return type?.GetValue(report.summary)?.ToString() == "AssetBundle";
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
         static string BuildOf(BuildReport report)
         {
             try
@@ -192,7 +208,7 @@ namespace PurrNet.Services.Editor.Capture
 #if !UNITY_7000_0_OR_NEWER
         public void OnProcessScene(Scene scene, BuildReport report)
         {
-            if (report == null)
+            if (report == null || IsBundle(report))
             {
                 BuildSceneCache.DescribeForContent(scene);
                 return;
@@ -283,6 +299,13 @@ namespace PurrNet.Services.Editor.Capture
             {
                 if (!listed.Contains(path))
                     AddScene(path, _processed[path].buildIndex);
+            }
+            foreach (var content in BuildSceneCache.ContentScenes())
+            {
+                if (listed.Contains(content.path) || _processed.ContainsKey(content.path))
+                    continue;
+                _content.Add(content.path);
+                _scenesLater.Append(-1).Append('\t').Append(content.path).Append('\t').Append(content.key).Append('\n');
             }
         }
 
@@ -436,7 +459,7 @@ namespace PurrNet.Services.Editor.Capture
 
             var blobs = new StringBuilder();
             var queue = new StringBuilder();
-            var lists = PrefabLists(queue);
+            var lists = PrefabLists(queue, build);
 
             var rules = new PartJson().BeginArray();
             foreach (var guid in AssetDatabase.FindAssets("t:NetworkRules"))
@@ -471,12 +494,16 @@ namespace PurrNet.Services.Editor.Capture
             foreach (var path in AddressableScenes())
             {
                 addressableScenes.Value(path);
+                if (_content.Remove(path))
+                    continue;
                 _scenesLater.Append(-1).Append('\t').Append(path).Append('\n');
             }
             addressableScenes.EndArray();
 
             var scenesLater = new PartJson().BeginArray();
             foreach (var path in _waiting)
+                scenesLater.Value(path);
+            foreach (var path in _content)
                 scenesLater.Value(path);
             scenesLater.EndArray();
 
@@ -603,7 +630,7 @@ namespace PurrNet.Services.Editor.Capture
             return json.EndObject().ToString();
         }
 
-        static PartJson PrefabLists(StringBuilder queue)
+        static PartJson PrefabLists(StringBuilder queue, string build)
         {
             var lists = new PartJson().BeginArray();
             var queued = new HashSet<string>();
@@ -615,8 +642,9 @@ namespace PurrNet.Services.Editor.Capture
                 string path = AssetDatabase.GUIDToAssetPath(guid);
                 if (string.IsNullOrEmpty(path))
                     return;
+                bool there = File.Exists(path) && AssetDatabase.GetMainAssetTypeAtPath(path) == typeof(GameObject);
                 queue.Append(guid).Append('\t').Append(SceneDescriber.Version).Append(':')
-                    .Append(AssetDatabase.GetAssetDependencyHash(path).ToString())
+                    .Append(there ? AssetDatabase.GetAssetDependencyHash(path).ToString() : Hidden + build)
                     .Append('\t').Append(path).Append('\n');
             }
 
