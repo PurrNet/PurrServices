@@ -1,3 +1,10 @@
+# [1.6.0-beta.11](https://github.com/PurrNet/PurrServices/compare/v1.6.0-beta.10...v1.6.0-beta.11) (2026-12-27)
+
+
+### Bug Fixes
+
+* a command-line build's sync gets over a website that is away ([f7f87e3](https://github.com/PurrNet/PurrServices/commit/f7f87e3e4d4b39c08e0d64c2dee7e346728256c3))
+
 # [1.6.0-beta.10](https://github.com/PurrNet/PurrServices/compare/v1.6.0-beta.9...v1.6.0-beta.10) (2026-12-27)
 
 
