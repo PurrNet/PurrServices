@@ -4,6 +4,8 @@ using System.IO;
 using Mono.Cecil;
 using PurrNet.Services.Capture;
 using UnityEditor;
+using UnityEditor.Compilation;
+using UnityEditorInternal;
 
 namespace PurrNet.Services.Editor.Capture
 {
@@ -366,7 +368,53 @@ namespace PurrNet.Services.Editor.Capture
             name == "UnityEngine" || name.StartsWith("UnityEditor", StringComparison.Ordinal) ||
             (name.StartsWith("UnityEngine.", StringComparison.Ordinal) && name.EndsWith("Module", StringComparison.Ordinal));
 
-        static string engineFolder => Path.Combine(EditorApplication.applicationContentsPath, "Managed", "UnityEngine");
+        static string _engineFolder;
+
+        internal static string engineFolder => _engineFolder ??= FindEngine();
+
+        static string FindEngine()
+        {
+            var folders = new List<string>();
+            try
+            {
+                folders.Add(Path.GetDirectoryName(InternalEditorUtility.GetEngineCoreModuleAssemblyPath()));
+            }
+            catch (Exception)
+            {
+            }
+            try
+            {
+                foreach (var path in CompilationPipeline.GetPrecompiledAssemblyPaths(CompilationPipeline.PrecompiledAssemblySources.UnityEngine))
+                {
+                    if (Path.GetFileName(path) == "UnityEngine.CoreModule.dll")
+                        folders.Add(Path.GetDirectoryName(path));
+                }
+            }
+            catch (Exception)
+            {
+            }
+            try
+            {
+                folders.Add(Path.GetDirectoryName(typeof(UnityEngine.Object).Assembly.Location));
+            }
+            catch (Exception)
+            {
+            }
+            string contents = EditorApplication.applicationContentsPath;
+            folders.Add(Path.Combine(contents, "Managed", "UnityEngine"));
+            folders.Add(Path.Combine(contents, "Resources", "Scripting", "Managed", "UnityEngine"));
+            return FirstWithEngine(folders) ?? Path.Combine(contents, "Managed", "UnityEngine");
+        }
+
+        internal static string FirstWithEngine(IEnumerable<string> folders)
+        {
+            foreach (var folder in folders)
+            {
+                if (!string.IsNullOrEmpty(folder) && File.Exists(Path.Combine(folder, "UnityEngine.CoreModule.dll")))
+                    return folder;
+            }
+            return null;
+        }
 
         public static bool ShipsWithEngine(string name)
         {
