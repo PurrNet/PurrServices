@@ -1,3 +1,10 @@
+# [1.6.0-beta.10](https://github.com/PurrNet/PurrServices/compare/v1.6.0-beta.9...v1.6.0-beta.10) (2026-12-27)
+
+
+### Bug Fixes
+
+* relay capture stays in IL2CPP builds ([3e23103](https://github.com/PurrNet/PurrServices/commit/3e2310369d9abe4d49f6ef148b200a014d81ee16))
+
 # [1.6.0-beta.9](https://github.com/PurrNet/PurrServices/compare/v1.6.0-beta.8...v1.6.0-beta.9) (2026-12-23)
 
 
