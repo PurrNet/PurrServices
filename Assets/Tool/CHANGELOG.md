@@ -1,3 +1,30 @@
+# [1.6.0](https://github.com/PurrNet/PurrServices/compare/v1.5.0...v1.6.0) (2026-12-27)
+
+
+### Bug Fixes
+
+* a command-line build's sync gets over a website that is away ([f7f87e3](https://github.com/PurrNet/PurrServices/commit/f7f87e3e4d4b39c08e0d64c2dee7e346728256c3))
+* build sync no longer fails in projects with a long folder path on Windows ([17dfb73](https://github.com/PurrNet/PurrServices/commit/17dfb731fdcabac75b47939a64d58d7a8057a019))
+* builds made on a newer macOS editor can be read again ([fe9a4d2](https://github.com/PurrNet/PurrServices/commit/fe9a4d23c0f7f5fac4002f569ffa07c174b59f2a))
+* each prefab list in the build sync names its asset guid ([3f7530b](https://github.com/PurrNet/PurrServices/commit/3f7530b9f9b79a6012181f1aa5b5ef91ac9471ef))
+* relay capture stays in IL2CPP builds ([3e23103](https://github.com/PurrNet/PurrServices/commit/3e2310369d9abe4d49f6ef148b200a014d81ee16))
+* scenes in asset bundles and prefabs hidden during a build are described ([0ebde5e](https://github.com/PurrNet/PurrServices/commit/0ebde5e6d816d951947a3d0dcf7ef53164a1b636))
+* Sync issues ([588a9e7](https://github.com/PurrNet/PurrServices/commit/588a9e76ac251e0505356feb0369b28b90bf9c60))
+* **web-games:** each build folder keeps its own link, and an answer cut off halfway is asked for again ([cdc129b](https://github.com/PurrNet/PurrServices/commit/cdc129b8fc3cd308c09a959d124be8025f2190e1))
+* **web-games:** publishing never waits for the slow link-time optimization ([a2494d8](https://github.com/PurrNet/PurrServices/commit/a2494d803424a069cbb7f86653525bf833ad1f28))
+
+
+### Features
+
+* a search is told when its matchmaking ticket changed instead of asking every few seconds ([b1569ab](https://github.com/PurrNet/PurrServices/commit/b1569abf6d962b2e8c7d87d2c42033ffc34ea542))
+* check names, find players by name, server renames and name moderation ([6ec10f5](https://github.com/PurrNet/PurrServices/commit/6ec10f5d569d35a97cb1e4a5fc6ec52384123917))
+* open the games site listing from the web game window ([00dab7b](https://github.com/PurrNet/PurrServices/commit/00dab7b26783b9f480f20b9f35f0cceacd2c84be))
+* publish a web game from the editor and get a link to share ([b6aefdc](https://github.com/PurrNet/PurrServices/commit/b6aefdc4c1e9dae42c1631ff09f13af1dd065c6e))
+* Publish Web Game offers to keep the temporary games made before signing in ([c89032a](https://github.com/PurrNet/PurrServices/commit/c89032a970d01ccb904213d4224a7fcb2b5c0ebc))
+* read name_taken and rename_item_required, and let a server charge for a rename ([b7e759f](https://github.com/PurrNet/PurrServices/commit/b7e759f9a83460fe4c26f036e19ee7dd32a9e521))
+* SetDisplayNameAsync keeps the signed-in display name in step with the name the backend kept ([0edb029](https://github.com/PurrNet/PurrServices/commit/0edb029b0d443488f5f78b2ba4b13ea4ade3b8f9))
+* the PurrBackend window marks the live version and explains empty logs ([558929c](https://github.com/PurrNet/PurrServices/commit/558929c0820f210aa244e9fefc7d4ce855d848cf))
+
 # [1.6.0-beta.12](https://github.com/PurrNet/PurrServices/compare/v1.6.0-beta.11...v1.6.0-beta.12) (2026-12-27)
 
 
