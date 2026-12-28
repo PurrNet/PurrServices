@@ -70,10 +70,11 @@ namespace PurrNet.Services.Editor.Capture
             public byte[] data;
             public long size;
             public List<string> references;
-            public bool purrnet, kept;
+            public bool purrnet, kept, registers;
         }
 
-        public static void Describe(BuildTarget target, PartJson list, PartJson manifest, Action<string, byte[]> keep,
+        /// <returns>Whether the game's own code names the call that registers a network prefab.</returns>
+        public static bool Describe(BuildTarget target, PartJson list, PartJson manifest, Action<string, byte[]> keep,
             ISet<string> engineReferences = null)
         {
             var candidates = new List<Candidate>();
@@ -114,6 +115,7 @@ namespace PurrNet.Services.Editor.Capture
                     entry.hash = SceneDescriber.Hash(entry.data);
                     entry.codeHash = CodeHash(entry.data);
                     ReadMetadata(ref entry);
+                    entry.registers = entry.purrnet && CodePrefabs.Registers(entry.name, entry.data);
                 }
                 catch (Exception)
                 {
@@ -230,6 +232,7 @@ namespace PurrNet.Services.Editor.Capture
             foreach (var name in missing)
                 manifest.Value(name);
             manifest.EndArray();
+            return read.Exists(entry => entry.kept && entry.registers);
         }
 
         static int Rank(Read entry)

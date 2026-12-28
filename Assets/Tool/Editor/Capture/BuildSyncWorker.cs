@@ -27,6 +27,7 @@ namespace PurrNet.Services.Editor.Capture
         const string ManifestFile = "manifest.json.gz";
         const string ScenesDoneFile = "scenes-done.tsv";
         const string ManagerPrefabsFile = "manager-prefabs.json";
+        const string UnlistedFile = "unlisted-prefabs.tsv";
         const string SceneManagersFile = "scene-managers.txt";
         internal const string ReportFile = "report.json";
         const int MaxAgeDays = 14;
@@ -347,7 +348,7 @@ namespace PurrNet.Services.Editor.Capture
 
             if (newest && !File.Exists(Path.Combine(folder, ManagerPrefabsFile)) && (dry || Application.isBatchMode || MayWork(false)))
             {
-                ScanManagers(folder, stats);
+                ScanManagers(folder, queue, stats);
                 dirty = true;
             }
 
@@ -398,7 +399,7 @@ namespace PurrNet.Services.Editor.Capture
                         Report(0, 1, Waiting);
                         yield return null;
                     }
-                    ScanManagers(folder, stats);
+                    ScanManagers(folder, queue, stats);
                     dirty = true;
                 }
                 var scenes = new List<(int index, string path, string key)>();
@@ -499,16 +500,53 @@ namespace PurrNet.Services.Editor.Capture
             return scene.IsValid() && scene.isLoaded;
         }
 
-        static void ScanManagers(string folder, DryRunStats stats)
+        static void ScanManagers(string folder, List<Prefab> queue, DryRunStats stats)
         {
             var timer = Stopwatch.StartNew();
             if (Focused())
                 _foreground.Start();
-            File.WriteAllText(Path.Combine(folder, ManagerPrefabsFile), FindManagerPrefabs());
+            CodePrefabs.Scan unlisted = null;
+            try
+            {
+                if (File.Exists(Path.Combine(folder, BuildSync.CodePrefabsFile)))
+                    unlisted = new CodePrefabs.Scan(CodePrefabs.IdentityScripts());
+            }
+            catch (Exception)
+            {
+            }
+            string managers = FindManagerPrefabs(unlisted);
+            if (unlisted != null)
+                AddUnlisted(folder, queue, unlisted.Found());
+            File.WriteAllText(Path.Combine(folder, ManagerPrefabsFile), managers);
             _steps++;
             stats.managerScanMs = timer.ElapsedMilliseconds;
             Unload();
             _foreground.Stop();
+        }
+
+        static void AddUnlisted(string folder, List<Prefab> queue, List<string> found)
+        {
+            try
+            {
+                var listed = new HashSet<string>();
+                foreach (var prefab in queue)
+                    listed.Add(prefab.guid);
+                var lines = new StringBuilder();
+                foreach (var guid in found)
+                {
+                    string path = AssetDatabase.GUIDToAssetPath(guid);
+                    if (string.IsNullOrEmpty(path) || !listed.Add(guid))
+                        continue;
+                    lines.Append(guid).Append('\t').Append(BuildSync.Fingerprint(path, Path.GetFileName(folder))).Append('\t')
+                        .Append(path).Append('\n');
+                }
+                string file = Path.Combine(folder, UnlistedFile);
+                File.WriteAllText(file, lines.ToString());
+                queue.AddRange(ReadPrefabs(file));
+            }
+            catch (Exception)
+            {
+            }
         }
 
         static long Memory() => UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong();
@@ -523,8 +561,15 @@ namespace PurrNet.Services.Editor.Capture
 
         static List<Prefab> ReadQueue(string folder)
         {
+            var queue = ReadPrefabs(Path.Combine(folder, BuildSync.QueueFile));
+            if (File.Exists(Path.Combine(folder, ManagerPrefabsFile)))
+                queue.AddRange(ReadPrefabs(Path.Combine(folder, UnlistedFile)));
+            return queue;
+        }
+
+        static List<Prefab> ReadPrefabs(string path)
+        {
             var queue = new List<Prefab>();
-            string path = Path.Combine(folder, BuildSync.QueueFile);
             if (!File.Exists(path))
                 return queue;
             foreach (var line in File.ReadAllLines(path))
@@ -838,7 +883,7 @@ namespace PurrNet.Services.Editor.Capture
             return true;
         }
 
-        static string FindManagerPrefabs()
+        static string FindManagerPrefabs(CodePrefabs.Scan unlisted)
         {
             var json = new PartJson().BeginArray();
             try
@@ -853,7 +898,7 @@ namespace PurrNet.Services.Editor.Capture
                         break;
                     }
                 }
-                if (script == null)
+                if (script == null && unlisted == null)
                     return json.EndArray().ToString();
 
                 string needle = "guid: " + script;
@@ -862,7 +907,9 @@ namespace PurrNet.Services.Editor.Capture
                     string path = AssetDatabase.GUIDToAssetPath(guid);
                     try
                     {
-                        if (!File.ReadAllText(LongPath.Of(path)).Contains(needle))
+                        string text = File.ReadAllText(LongPath.Of(path));
+                        unlisted?.Add(guid, text);
+                        if (script == null || !text.Contains(needle))
                             continue;
                         var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
                         if (!prefab)
@@ -923,6 +970,11 @@ namespace PurrNet.Services.Editor.Capture
             }
             scenes.EndArray();
 
+            var unlisted = new PartJson().BeginArray();
+            foreach (var prefab in ReadPrefabs(Path.Combine(folder, UnlistedFile)))
+                unlisted.Value(prefab.guid);
+            unlisted.EndArray();
+
             string managers = "[]";
             try
             {
@@ -952,7 +1004,8 @@ namespace PurrNet.Services.Editor.Capture
             }
             sceneManagers.EndArray();
 
-            return "\"prefabs\":" + prefabs + ",\"prefabsListed\":" + queue.Count + ",\"prefabsFailed\":" + failed +
+            return "\"prefabs\":" + prefabs + (File.Exists(Path.Combine(folder, BuildSync.CodePrefabsFile)) ? ",\"unlistedPrefabs\":" + unlisted : "") +
+                   ",\"prefabsListed\":" + queue.Count + ",\"prefabsFailed\":" + failed +
                    ",\"sceneDescriptions\":" + scenes + ",\"sceneManagers\":" + sceneManagers + ",\"managerPrefabs\":" + managers;
         }
 

@@ -31,6 +31,7 @@ namespace PurrNet.Services.Editor.Capture
         public const string BlobsFile = "blobs.tsv";
         public const string RawFolder = "blobs-raw";
         public const string ScenesLaterFile = "scenes-later.tsv";
+        public const string CodePrefabsFile = "code-prefabs";
         public const string DryRunFolder = "Library/PurrServices/SyncDryRun";
         internal const string Hidden = "hidden-";
 
@@ -474,7 +475,7 @@ namespace PurrNet.Services.Editor.Capture
             var assemblies = new PartJson().BeginArray();
             var assemblyFacts = new PartJson().BeginObject();
             var engineNames = new HashSet<string>(StringComparer.Ordinal);
-            BuildAssemblies.Describe(summary.platform, assemblies, assemblyFacts,
+            bool registers = BuildAssemblies.Describe(summary.platform, assemblies, assemblyFacts,
                 (hash, data) => KeepRaw(folder, blobs, hash, "assembly", data), engineNames);
             assemblies.EndArray();
             assemblyFacts.EndObject();
@@ -554,6 +555,8 @@ namespace PurrNet.Services.Editor.Capture
             File.WriteAllText(Path.Combine(folder, BlobsFile), blobs.ToString());
             File.WriteAllText(Path.Combine(folder, QueueFile), queue.ToString());
             File.WriteAllText(Path.Combine(folder, ScenesLaterFile), _scenesLater.ToString());
+            if (registers)
+                File.WriteAllText(Path.Combine(folder, CodePrefabsFile), "");
             File.WriteAllText(Path.Combine(folder, RequestFile), request.ToString());
             // Must be written last: folders without it are treated as unfinished.
             File.WriteAllText(Path.Combine(folder, BaseFile), manifest.ToString());
@@ -640,12 +643,8 @@ namespace PurrNet.Services.Editor.Capture
                 if (string.IsNullOrEmpty(guid) || !queued.Add(guid))
                     return;
                 string path = AssetDatabase.GUIDToAssetPath(guid);
-                if (string.IsNullOrEmpty(path))
-                    return;
-                bool there = File.Exists(path) && AssetDatabase.GetMainAssetTypeAtPath(path) == typeof(GameObject);
-                queue.Append(guid).Append('\t').Append(SceneDescriber.Version).Append(':')
-                    .Append(there ? AssetDatabase.GetAssetDependencyHash(path).ToString() : Hidden + build)
-                    .Append('\t').Append(path).Append('\n');
+                if (!string.IsNullOrEmpty(path))
+                    queue.Append(guid).Append('\t').Append(Fingerprint(path, build)).Append('\t').Append(path).Append('\n');
             }
 
             void AddLists(string filter, string kind, string array, Func<SerializedProperty, string> guidOf, string links)
@@ -701,7 +700,15 @@ namespace PurrNet.Services.Editor.Capture
                 entry => entry.FindPropertyRelative("asset")?.FindPropertyRelative("m_AssetGUID")?.stringValue,
                 "linkedAddressablePrefabs");
 
+            CodePrefabs.AddProviders(lists, Queue);
+
             return lists.EndArray();
+        }
+
+        internal static string Fingerprint(string path, string build)
+        {
+            bool there = File.Exists(path) && AssetDatabase.GetMainAssetTypeAtPath(path) == typeof(GameObject);
+            return SceneDescriber.Version + ":" + (there ? AssetDatabase.GetAssetDependencyHash(path).ToString() : Hidden + build);
         }
 
         static List<string> AddressableScenes()
