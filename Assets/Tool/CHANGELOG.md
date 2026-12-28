@@ -1,3 +1,10 @@
+# [1.6.0-beta.13](https://github.com/PurrNet/PurrServices/compare/v1.6.0-beta.12...v1.6.0-beta.13) (2026-12-28)
+
+
+### Features
+
+* build sync describes network prefabs that a game registers from code ([d908318](https://github.com/PurrNet/PurrServices/commit/d90831862d86f1ab3c239805fa9588e3f8627263))
+
 # [1.6.0-beta.12](https://github.com/PurrNet/PurrServices/compare/v1.6.0-beta.11...v1.6.0-beta.12) (2026-12-27)
 
 
