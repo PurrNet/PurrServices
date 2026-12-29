@@ -1,57 +1,41 @@
 using System;
 using System.Collections.Generic;
-using PurrNet.Pooling;
 
 namespace PurrNet.Services.Telemetry
 {
     public struct PurrTelemetryProps : IDisposable
     {
-        DisposableDictionary<string, object> _dict;
-        bool _allocated;
+        Dictionary<string, object> _dict;
 
         public static PurrTelemetryProps Rent()
         {
-            return new PurrTelemetryProps
-            {
-                _dict = DisposableDictionary<string, object>.Create(),
-                _allocated = true
-            };
+            return new PurrTelemetryProps { _dict = new Dictionary<string, object>() };
         }
 
         public PurrTelemetryProps With(string key, object value)
         {
-            if (!_allocated)
-            {
-                _dict = DisposableDictionary<string, object>.Create();
-                _allocated = true;
-            }
+            _dict ??= new Dictionary<string, object>();
             _dict[key] = value;
             return this;
         }
 
         public object this[string key]
         {
-            get => _allocated ? _dict[key] : null;
+            get => _dict?[key];
             set
             {
-                if (!_allocated)
-                {
-                    _dict = DisposableDictionary<string, object>.Create();
-                    _allocated = true;
-                }
+                _dict ??= new Dictionary<string, object>();
                 _dict[key] = value;
             }
         }
 
-        public int Count => _allocated ? _dict.Count : 0;
+        public int Count => _dict?.Count ?? 0;
 
-        internal Dictionary<string, object> RawDictionary => _allocated ? _dict.dictionary : null;
+        internal Dictionary<string, object> RawDictionary => _dict;
 
         public void Dispose()
         {
-            if (!_allocated) return;
-            _dict.Dispose();
-            _allocated = false;
+            _dict = null;
         }
     }
 }

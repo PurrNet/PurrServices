@@ -37,6 +37,11 @@ jobs:
             config: bare
           - unity: 6000.6.11f1
             config: bare
+          # No PurrNet in the project, only Essentials
+          - unity: 2022.3.62f2
+            config: standalone
+          - unity: 6000.6.11f1
+            config: standalone
     steps:
       - uses: actions/checkout@v4
 

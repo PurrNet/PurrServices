@@ -3,9 +3,8 @@
     "rootNamespace": "PurrServices.Editor",
     "references": [
         "PurrServices.Runtime",
-        "PurrNet.Editor",
-        "PurrNet.Runtime",
-        "ToolbarExtender.Editor"
+        "PurrNet.Essentials.Runtime",
+        "PurrNet.Essentials.Editor"
     ],
     "includePlatforms": [
         "Editor"
