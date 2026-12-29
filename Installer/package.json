@@ -1,0 +1,11 @@
+{
+  "name": "dev.purrnet.services.installer",
+  "version": "1.0.0",
+  "displayName": "PurrServices Installer",
+  "description": "Installs PurrServices and what it needs, then removes itself",
+  "unity": "2022.3",
+  "author": {
+    "name": "PurrNet Team",
+    "url": "https://purrnet.dev/"
+  }
+}
