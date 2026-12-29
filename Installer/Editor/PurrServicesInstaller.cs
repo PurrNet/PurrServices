@@ -75,7 +75,7 @@ namespace PurrNet.Services.Installer
             if (!_request.IsCompleted) return;
             EditorApplication.update -= Watch;
             if (_request.Status == StatusCode.Failure)
-                Debug.LogError($"[PurrServices] Installing failed: {_request.Error?.message}\nTo try again, restart Unity. To install by hand, see https://github.com/PurrNet/PurrServices#install.");
+                Debug.LogError($"[PurrServices] Not installed: {_request.Error?.message}\nTo try again, restart Unity. To install by hand, see https://github.com/PurrNet/PurrServices#install.");
         }
     }
 }

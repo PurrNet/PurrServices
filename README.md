@@ -13,18 +13,31 @@ It works with [PurrNet Lion](https://github.com/PurrNet/PurrNet) 1.26.0 or newer
 
 ## Install
 
-**With PurrNet Lion:** in Unity, open **Tools > PurrNet > PurrNet Packages** and install **PurrServices**.
-
-**Without PurrNet Lion:** add these git URLs in the Package Manager, in this order:
+In Unity, open **Window > Package Manager**, press **+**, choose the git URL option and paste:
 
 ```
-https://github.com/PurrNet/PurrNet.git?path=/Assets/PurrNet/Essentials#release
-https://github.com/PurrNet/PurrServices.git?path=Assets/Tool#release
+https://github.com/PurrNet/PurrServices.git?path=Installer#dev
 ```
 
-The first one is PurrNet Essentials, a small package PurrServices is built on. PurrNet Lion already includes it, so don't add it to a project that has Lion. If you add Lion later, remove Essentials first.
+It adds PurrServices and what it needs, then removes itself. Unity needs [Git](https://git-scm.com) installed for this.
 
-For the development version, use `#dev` instead of `#release`.
+If you have PurrNet Lion, you can also install **PurrServices** from **Tools > PurrNet > PurrNet Packages**.
+
+<details>
+<summary>By hand</summary>
+
+Add these to `dependencies` in `Packages/manifest.json`:
+
+```json
+"dev.purrnet.essentials": "https://github.com/PurrNet/PurrNet.git?path=/Assets/PurrNet/Essentials#release",
+"dev.purrnet.services": "https://github.com/PurrNet/PurrServices.git?path=Assets/Tool#dev",
+```
+
+Leave out `dev.purrnet.essentials` if the project has PurrNet Lion, which includes it.
+
+</details>
+
+If you add PurrNet Lion later, remove PurrNet Essentials first.
 
 ## Quick start
 
