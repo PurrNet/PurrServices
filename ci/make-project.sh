@@ -41,7 +41,8 @@ elif ver_ge "$ver" 6000.0; then
   add com.unity.test-framework 1.6.0
   ugui=2.0.0; inputsystem=1.18.0
 else
-  add com.unity.test-framework 1.1.33
+  # What a project with PurrNet gets. 1.1 can't run async tests.
+  add com.unity.test-framework 1.4.6
   ugui=1.0.0; inputsystem=1.18.0
 fi
 
