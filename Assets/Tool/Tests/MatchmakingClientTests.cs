@@ -207,7 +207,8 @@ namespace PurrNet.Services.Tests
         {
             var http = new ServiceHttp(() => throw new Exception("Must not build a URL"), () => null, () => null, () => null, () => null, () => null);
             using var stop = new CancellationTokenSource(); stop.Cancel();
-            Assert.CatchAsync<OperationCanceledException>(() => http.GetAsync<object>("/test", stop.Token));
+            // Not Assert.CatchAsync, which Unity 2022.3's test framework doesn't have. It ends before it sends anything.
+            Assert.Catch<OperationCanceledException>(() => http.GetAsync<object>("/test", stop.Token).GetAwaiter().GetResult());
             Assert.Throws<ArgumentOutOfRangeException>(() => http.timeoutSeconds = 0);
             Assert.Throws<ArgumentOutOfRangeException>(() => http.timeoutSeconds = 301);
         }
