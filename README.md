@@ -9,15 +9,20 @@ Connects your Unity game to PurrBackend and PurrNet's lobbies and matchmaking.
 - **Game servers:** act on players' data with a secret key
 - **Web games:** publish a web build and share its link
 
-It currently needs [PurrNet Lion](https://github.com/PurrNet/PurrNet) in the project. You can use it alongside [PurrNet Cheetah](https://purrnet.dev/docs/cheetah).
+It works with [PurrNet Lion](https://github.com/PurrNet/PurrNet) 1.26.0 or newer, with [PurrNet Cheetah](https://purrnet.dev/docs/cheetah), or with any other networking.
 
 ## Install
 
-In Unity, open **Tools > PurrNet > PurrNet Packages** and install **PurrServices**. Or add it by git URL in the Package Manager:
+**With PurrNet Lion:** in Unity, open **Tools > PurrNet > PurrNet Packages** and install **PurrServices**.
+
+**Without PurrNet Lion:** add these git URLs in the Package Manager, in this order:
 
 ```
+https://github.com/PurrNet/PurrNet.git?path=/Assets/PurrNet/Essentials#release
 https://github.com/PurrNet/PurrServices.git?path=Assets/Tool#release
 ```
+
+The first one is PurrNet Essentials, a small package PurrServices is built on. PurrNet Lion already includes it, so don't add it to a project that has Lion. If you add Lion later, remove Essentials first.
 
 For the development version, use `#dev` instead of `#release`.
 

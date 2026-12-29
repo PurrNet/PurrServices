@@ -3,6 +3,7 @@ using System.Linq;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEditor.Build.Player;
+using UnityEditor.Compilation;
 
 namespace PurrServices.CI.Tests
 {
@@ -34,7 +35,11 @@ namespace PurrServices.CI.Tests
 
             Assert.That(result.assemblies, Is.Not.Null.And.Not.Empty, "player scripts failed to compile");
             Assert.That(result.assemblies.Any(a => a.StartsWith("PurrServices.Runtime")), "PurrServices.Runtime missing");
-            Assert.That(result.assemblies.Any(a => a.StartsWith("PurrServices.Capture")), "PurrServices.Capture missing");
+            // Capture records PurrNet's traffic: it is there with PurrNet and left out without it.
+            Assert.That(result.assemblies.Any(a => a.StartsWith("PurrServices.Capture")), Is.EqualTo(HasPurrNet),
+                HasPurrNet ? "PurrServices.Capture missing" : "PurrServices.Capture is built without PurrNet");
         }
+
+        static bool HasPurrNet => CompilationPipeline.GetAssemblies().Any(a => a.name == "PurrNet.Runtime");
     }
 }

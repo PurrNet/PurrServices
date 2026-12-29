@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
-using PurrNet.Editor;
+using PurrNet.Essentials;
 using UnityEditor;
 using UnityEditor.PackageManager;
 using UnityEngine;
@@ -62,8 +62,8 @@ namespace PurrNet.Services.Editor
         {
             if (_sending) return;
             var projectId = PurrServicesProjectLink.ProjectId(PurrServicesProfile.Editor);
-            if (string.IsNullOrEmpty(projectId) || !PurrPackageManagerAuth.HasApiKey()) return;
-            var apiKey = PurrPackageManagerAuth.GetApiKey();
+            if (string.IsNullOrEmpty(projectId) || !PurrAuth.HasApiKey()) return;
+            var apiKey = PurrAuth.GetApiKey();
 
             var installed = UnityEditor.PackageManager.PackageInfo.GetAllRegisteredPackages()
                 .Select(p => new KeyValuePair<string, string>(p.name, p.version));
@@ -78,7 +78,7 @@ namespace PurrNet.Services.Editor
             try
             {
                 var result = await PurrServicesAPI.ReportPackages(apiKey, projectId, packages, engine);
-                if (result.Success) EditorPrefs.SetString(LAST_SENT_KEY, fingerprint);
+                if (result.success) EditorPrefs.SetString(LAST_SENT_KEY, fingerprint);
             }
             finally
             {

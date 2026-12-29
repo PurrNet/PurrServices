@@ -1,0 +1,17 @@
+name: Dependencies
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  purrnet:
+    name: Works without PurrNet
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Only Capture may reference PurrNet
+        run: bash ci/check-no-purrnet.sh

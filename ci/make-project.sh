@@ -27,7 +27,12 @@ echo "m_EditorVersion: $ver" > "$out/ProjectSettings/ProjectVersion.txt"
 deps=()
 add() { deps+=("\"$1\": \"$2\""); }
 
-add dev.purrnet.purrnet "https://github.com/PurrNet/PurrNet.git?path=/Assets/PurrNet#$purrnet"
+# standalone: a game without PurrNet, which has only Essentials
+if [ "$cfg" = standalone ]; then
+  add dev.purrnet.essentials "https://github.com/PurrNet/PurrNet.git?path=/Assets/PurrNet/Essentials#$purrnet"
+else
+  add dev.purrnet.purrnet "https://github.com/PurrNet/PurrNet.git?path=/Assets/PurrNet#$purrnet"
+fi
 
 if ver_ge "$ver" 6000.5; then
   add com.unity.test-framework 1.7.0
@@ -40,7 +45,7 @@ else
   ugui=1.0.0; inputsystem=1.18.0
 fi
 
-if [ "$cfg" = full ]; then
+if [ "$cfg" = full ] || [ "$cfg" = standalone ]; then
   add com.unity.ugui "$ugui"
   ver_ge "$ver" 6000.0 || add com.unity.textmeshpro 3.0.9
   add com.unity.inputsystem "$inputsystem"
