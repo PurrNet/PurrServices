@@ -1,3 +1,10 @@
+# [1.6.0-beta.14](https://github.com/PurrNet/PurrServices/compare/v1.6.0-beta.13...v1.6.0-beta.14) (2026-12-29)
+
+
+### Features
+
+* PurrServices works in projects without PurrNet ([#54](https://github.com/PurrNet/PurrServices/issues/54)) ([4739f8d](https://github.com/PurrNet/PurrServices/commit/4739f8d2af8f8c8ac9ef84fab6e0145e4b310524))
+
 # [1.6.0-beta.13](https://github.com/PurrNet/PurrServices/compare/v1.6.0-beta.12...v1.6.0-beta.13) (2026-12-28)
 
 
