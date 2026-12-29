@@ -1,3 +1,10 @@
+# [1.6.0-beta.15](https://github.com/PurrNet/PurrServices/compare/v1.6.0-beta.14...v1.6.0-beta.15) (2026-12-29)
+
+
+### Features
+
+* PurrServices installs from one git URL ([#55](https://github.com/PurrNet/PurrServices/issues/55)) ([28023e1](https://github.com/PurrNet/PurrServices/commit/28023e1945fcb37b66274d7183366360b760b186))
+
 # [1.6.0-beta.14](https://github.com/PurrNet/PurrServices/compare/v1.6.0-beta.13...v1.6.0-beta.14) (2026-12-29)
 
 
