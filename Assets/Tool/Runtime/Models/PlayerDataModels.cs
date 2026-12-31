@@ -498,6 +498,9 @@ namespace PurrNet.Services
         /// <summary>A note for whoever reads the policy next. No effect.</summary>
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public string description;
+        /// <summary>See <see cref="PlayerAccessPolicy.otherFields"/>.</summary>
+        [JsonExtensionData]
+        public Dictionary<string, JToken> otherFields;
     }
 
     /// <summary>Where the signed-in player stands with another player, from their own side.</summary>
@@ -708,6 +711,9 @@ namespace PurrNet.Services
     {
         public string mode = FriendsMode.Mutual;
         public string player = PlayerAccess.Write;
+        /// <summary>See <see cref="PlayerAccessPolicy.otherFields"/>.</summary>
+        [JsonExtensionData]
+        public Dictionary<string, JToken> otherFields;
     }
 
     /// <summary>
@@ -2055,6 +2061,9 @@ namespace PurrNet.Services
         /// <summary>A note for whoever reads the policy next. No effect.</summary>
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public string description;
+        /// <summary>See <see cref="PlayerAccessPolicy.otherFields"/>.</summary>
+        [JsonExtensionData]
+        public Dictionary<string, JToken> otherFields;
     }
 
     [Serializable]
@@ -2064,6 +2073,9 @@ namespace PurrNet.Services
         [JsonProperty("default")]
         public string defaultAccess = PlayerAccess.Write;
         public PlayerAccessRule[] rules = Array.Empty<PlayerAccessRule>();
+        /// <summary>See <see cref="PlayerAccessPolicy.otherFields"/>.</summary>
+        [JsonExtensionData]
+        public Dictionary<string, JToken> otherFields;
     }
 
     /// <summary>
@@ -2090,6 +2102,10 @@ namespace PurrNet.Services
         /// </summary>
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public PlayerEntityType[] entities;
+        /// <summary>Fields the service knows and this version of the package has no member for, by their name in the policy. Kept, so
+        /// that reading the policy, changing it and saving it loses nothing. Null when there are none.</summary>
+        [JsonExtensionData]
+        public Dictionary<string, JToken> otherFields;
     }
 
     /// <summary>The policy in force, and whether it is the built-in default (none was set).</summary>

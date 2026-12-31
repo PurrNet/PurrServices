@@ -506,6 +506,31 @@ namespace PurrNet.Services.Tests
         }
 
         [Test]
+        public async Task SavingAnAccessPolicyKeepsTheFieldsThisVersionDoesNotKnow()
+        {
+            // Every level of the policy holds something the types have no member for: the service will keep adding fields.
+            const string policyJson = "{\"version\":1,"
+                + "\"data\":{\"default\":\"write\",\"rules\":[{\"match\":\"server.*\",\"player\":\"read\",\"ruleField\":[1,2]}],\"sectionField\":null},"
+                + "\"files\":{\"default\":\"none\",\"rules\":[]},"
+                + "\"friends\":{\"mode\":\"mutual\",\"player\":\"write\",\"friendsField\":\"kept\"},"
+                + "\"entities\":[{\"name\":\"characters\",\"player\":\"write\",\"maxPerPlayer\":3,\"public\":true,\"uniqueNames\":true,"
+                + "\"renameCost\":{\"item\":\"gems\",\"amount\":50},\"renameCooldown\":86400}],"
+                + "\"players\":{\"uniqueNames\":true,\"releaseAfter\":604800,\"rename\":\"player\"}}";
+            var http = new RecordingHttp { response = "{\"policy\":" + policyJson + ",\"isDefault\":false}" }; var server = new BackendAdminClient(http);
+
+            var policy = (await server.GetPolicyAsync()).data.policy;
+            Assert.IsTrue((bool)policy.otherFields["players"]["uniqueNames"]);
+            Assert.IsNull(policy.files.otherFields);
+
+            policy.files.defaultAccess = PlayerAccess.Read;
+            await server.SetPolicyAsync(policy);
+
+            var expected = JObject.Parse(policyJson);
+            expected["files"]["default"] = "read";
+            Assert.IsTrue(JToken.DeepEquals(expected, http.body), http.body.ToString());
+        }
+
+        [Test]
         public void EachClientTakesOnlyItsOwnKindOfKey()
         {
             const string url = "https://backend.example";
