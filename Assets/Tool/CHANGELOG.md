@@ -1,3 +1,10 @@
+# [1.6.0-beta.16](https://github.com/PurrNet/PurrServices/compare/v1.6.0-beta.15...v1.6.0-beta.16) (2026-12-31)
+
+
+### Bug Fixes
+
+* saving an access policy keeps fields the package doesn't know ([d312e50](https://github.com/PurrNet/PurrServices/commit/d312e5023790e64b09261c7b6742a08df1da4e9d))
+
 # [1.6.0-beta.15](https://github.com/PurrNet/PurrServices/compare/v1.6.0-beta.14...v1.6.0-beta.15) (2026-12-29)
 
 
